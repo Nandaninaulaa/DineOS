@@ -105,3 +105,96 @@ $$;
 -- Strict execution permissions (service_role only, never anon or authenticated).
 REVOKE ALL ON FUNCTION public.rpc_record_pin_login_failure(UUID, UUID, TEXT, TEXT, INT, INT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_record_pin_login_failure(UUID, UUID, TEXT, TEXT, INT, INT) TO service_role;
+
+-- Successful PIN login must not clear a lockout that concurrent failed
+-- attempts activated after this request passed its initial lockout check.
+--
+-- rpc_complete_pin_login() previously reset pin_failed_attempts and
+-- pin_locked_until unconditionally and then created the PIN session. A
+-- correct-PIN request could pass the application lockout check, wait while
+-- concurrent incorrect attempts reached the fifth failure and locked the
+-- member, and then clear that active lockout and create a session.
+--
+-- The function now locks the member row (SELECT ... FOR UPDATE, scoped by id
+-- and restaurant_id) and re-checks the lockout, member status and PIN
+-- availability while holding that lock, before resetting the counter or
+-- creating a session. It returns a JSONB outcome instead of VOID:
+--   COMPLETED   - counter/lockout reset and session created (as before)
+--   LOCKED      - the PIN is currently locked; nothing was changed
+--   UNAVAILABLE - member missing, inactive or PIN login disabled; nothing changed
+-- The return type changes from VOID, so the function is dropped and recreated,
+-- and its service_role-only execution grants are restored below.
+
+DROP FUNCTION IF EXISTS public.rpc_complete_pin_login(UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT);
+
+CREATE FUNCTION public.rpc_complete_pin_login(
+  p_restaurant_id UUID,
+  p_member_id UUID,
+  p_user_id UUID,
+  p_device_id TEXT,
+  p_token_hash TEXT,
+  p_expires_at TIMESTAMPTZ,
+  p_ip_address TEXT DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_member public.restaurant_members%ROWTYPE;
+  v_now TIMESTAMPTZ := NOW();
+BEGIN
+  -- Same row lock as rpc_record_pin_login_failure(), so successes and
+  -- failures for one member are serialised against each other.
+  SELECT *
+  INTO v_member
+  FROM public.restaurant_members
+  WHERE id = p_member_id
+    AND restaurant_id = p_restaurant_id
+  FOR UPDATE;
+
+  IF NOT FOUND
+     OR v_member.status <> 'ACTIVE'
+     OR v_member.pin_hash IS NULL
+     OR v_member.user_id <> p_user_id THEN
+    RETURN jsonb_build_object('outcome', 'UNAVAILABLE');
+  END IF;
+
+  -- Re-check the lockout while holding the row lock.
+  IF v_member.pin_locked_until IS NOT NULL AND v_member.pin_locked_until > v_now THEN
+    RETURN jsonb_build_object(
+      'outcome', 'LOCKED',
+      'locked_until', v_member.pin_locked_until
+    );
+  END IF;
+
+  UPDATE public.restaurant_members
+  SET pin_failed_attempts = 0,
+      pin_locked_until = NULL,
+      last_active_at = v_now,
+      updated_at = v_now
+  WHERE id = v_member.id
+    AND restaurant_id = p_restaurant_id;
+
+  INSERT INTO public.staff_pin_sessions (restaurant_id, member_id, device_id, token_hash, expires_at)
+  VALUES (p_restaurant_id, p_member_id, p_device_id, p_token_hash, p_expires_at);
+
+  INSERT INTO public.staff_audit_logs (
+    restaurant_id, actor_user_id, actor_member_id, action, entity_type, entity_id, metadata, ip_address
+  ) VALUES (
+    p_restaurant_id,
+    p_user_id,
+    p_member_id,
+    'PIN_LOGIN_SUCCESS',
+    'staff_pin_session',
+    p_member_id::text,
+    jsonb_build_object('deviceId', p_device_id),
+    p_ip_address
+  );
+
+  RETURN jsonb_build_object('outcome', 'COMPLETED');
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rpc_complete_pin_login(UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_complete_pin_login(UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT) TO service_role;

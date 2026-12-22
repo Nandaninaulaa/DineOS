@@ -29,6 +29,10 @@ const hoisted = vi.hoisted(() => {
     rpcCalls: [] as Array<{ name: string; args: Row }>,
     directMemberUpdates: 0,
     lockQueue: Promise.resolve() as Promise<unknown>,
+    sessions: [] as Row[],
+    memberReads: 0,
+    // When set, rpc_complete_pin_login waits for this before taking the row lock.
+    completeGate: null as Promise<void> | null,
   };
 
   class FakeQuery {
@@ -63,6 +67,7 @@ const hoisted = vi.hoisted(() => {
     }
 
     async maybeSingle() {
+      if (this.table === 'restaurant_members') state.memberReads += 1;
       return { data: this.rows()[0] ? { ...this.rows()[0] } : null, error: null };
     }
 
@@ -104,6 +109,37 @@ const hoisted = vi.hoisted(() => {
     return next;
   }
 
+  async function completeLogin(args: Row) {
+    if (state.completeGate) await state.completeGate;
+    const run = async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      const member = state.members.find(
+        (m) => m.id === args.p_member_id && m.restaurant_id === args.p_restaurant_id
+      );
+      if (
+        !member ||
+        member.status !== 'ACTIVE' ||
+        !member.pin_hash ||
+        member.user_id !== args.p_user_id
+      ) {
+        return { outcome: 'UNAVAILABLE' };
+      }
+      const lockedUntil = member.pin_locked_until as string | null;
+      if (lockedUntil && new Date(lockedUntil).getTime() > Date.now()) {
+        return { outcome: 'LOCKED', locked_until: lockedUntil };
+      }
+      member.pin_failed_attempts = 0;
+      member.pin_locked_until = null;
+      state.sessions.push({ member_id: member.id, token_hash: args.p_token_hash });
+      state.audit.push({ action: 'PIN_LOGIN_SUCCESS', metadata: { deviceId: args.p_device_id } });
+      return { outcome: 'COMPLETED' };
+    };
+    // Serialise on the same per-member row lock as failed attempts.
+    const next = state.lockQueue.then(run, run);
+    state.lockQueue = next.catch(() => undefined);
+    return next;
+  }
+
   const db = {
     from: (table: string) => new FakeQuery(table),
     rpc: async (name: string, args: Row) => {
@@ -112,12 +148,7 @@ const hoisted = vi.hoisted(() => {
         return { data: await recordFailure(args), error: null };
       }
       if (name === 'rpc_complete_pin_login') {
-        const member = state.members.find((m) => m.id === args.p_member_id);
-        if (member) {
-          member.pin_failed_attempts = 0;
-          member.pin_locked_until = null;
-        }
-        return { data: null, error: null };
+        return { data: await completeLogin(args), error: null };
       }
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
@@ -157,6 +188,7 @@ vi.mock('@/lib/security/rate-limit', () => ({
 
 import { verifyStaffPinLogin } from '@/services/auth';
 import { hashPin } from '@/lib/security/crypto';
+import { setPinSessionCookie } from '@/lib/auth/session';
 import { DomainError } from '@/lib/errors';
 
 function member(): Row {
@@ -201,6 +233,10 @@ beforeEach(() => {
   s.rpcCalls = [];
   s.directMemberUpdates = 0;
   s.lockQueue = Promise.resolve();
+  s.sessions = [];
+  s.memberReads = 0;
+  s.completeGate = null;
+  vi.mocked(setPinSessionCookie).mockClear();
 });
 
 describe('verifyStaffPinLogin failed-attempt tracking', () => {
@@ -306,6 +342,67 @@ describe('verifyStaffPinLogin failed-attempt tracking', () => {
     expect(member().pin_failed_attempts).toBe(0);
     expect(member().pin_locked_until).toBeNull();
     expect(hoisted.state.rpcCalls.map((c) => c.name)).toEqual(['rpc_complete_pin_login']);
+    expect(hoisted.state.sessions).toHaveLength(1);
+    expect(setPinSessionCookie).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let an in-flight correct-PIN login clear a lockout activated by concurrent failures', async () => {
+    member().pin_failed_attempts = 4;
+
+    // Hold the correct-PIN request just before it completes, so it has
+    // already passed the initial (unlocked) lockout check.
+    let release!: () => void;
+    hoisted.state.completeGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const validLogin = capture(attempt(CORRECT_PIN, '10.0.3.1'));
+    await vi.waitFor(() => {
+      expect(hoisted.state.memberReads).toBeGreaterThanOrEqual(1);
+    });
+    // Give the correct-PIN request time to verify the PIN and reach completion.
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Concurrent wrong-PIN attempts reach the fifth failure and lock the PIN.
+    const failures = await Promise.all(
+      Array.from({ length: 2 }, (_, i) => capture(attempt(WRONG_PIN, `10.0.3.${i + 2}`)))
+    );
+    expect(member().pin_failed_attempts).toBe(5);
+    const lockedUntil = member().pin_locked_until as string;
+    expect(new Date(lockedUntil).getTime()).toBeGreaterThan(Date.now());
+
+    // Now let the in-flight correct-PIN request finish.
+    release();
+    const validResult = await validLogin;
+
+    expect(validResult.statusCode).toBe(423);
+    expect(validResult.message).toBe('This staff PIN is temporarily locked due to failed attempts.');
+    expect(member().pin_failed_attempts).toBe(5);
+    expect(member().pin_locked_until).toBe(lockedUntil);
+    expect(hoisted.state.sessions).toHaveLength(0);
+    expect(setPinSessionCookie).not.toHaveBeenCalled();
+    expect(failures.every((f) => f.statusCode === 401 || f.statusCode === 423)).toBe(true);
+    expect(hoisted.state.audit.map((a) => a.action)).not.toContain('PIN_LOGIN_SUCCESS');
+
+    // The lockout is still enforced for later attempts, correct PIN included.
+    const later = await capture(attempt(CORRECT_PIN, '10.0.3.9'));
+    expect(later.statusCode).toBe(423);
+  });
+
+  it('returns the generic unavailable error if the member loses PIN access before completion', async () => {
+    const originalRpc = hoisted.db.rpc;
+    hoisted.db.rpc = async (name: string, args: Row) => {
+      if (name === 'rpc_complete_pin_login') return { data: { outcome: 'UNAVAILABLE' }, error: null };
+      return originalRpc(name, args);
+    };
+    try {
+      const err = await capture(attempt(CORRECT_PIN));
+      expect(err.statusCode).toBe(403);
+      expect(err.message).toBe('Staff member is not active or PIN login is not enabled.');
+      expect(setPinSessionCookie).not.toHaveBeenCalled();
+    } finally {
+      hoisted.db.rpc = originalRpc;
+    }
   });
 
   it('does not resolve a member through a different restaurant', async () => {

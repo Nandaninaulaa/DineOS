@@ -125,7 +125,8 @@ README for the exact setup steps):
 3. `00004_validate_split_participant_reconcile.sql` — a follow-up hardening
    of the split-participant reconciliation RPC.
 4. `00005_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
-   which records failed staff PIN attempts and the lockout atomically.
+   which records failed staff PIN attempts and the lockout atomically, and
+   makes successful PIN completion re-check the lockout under a row lock.
 
 `supabase/seed.sql` (or `npm run db:seed`) loads the demo restaurant.
 
