@@ -24,6 +24,7 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
    1. `supabase/migrations/00002_restroos_production_schema_and_rls.sql` — provisions all 32 multi-tenant tables, enums, composite & partial unique indexes, strict Row Level Security policies, Realtime publications, and Storage buckets (`receipts`, `menu-images`).
    2. `supabase/migrations/00003_supabase_rpc_functions.sql` — provisions `SECURITY DEFINER` PostgreSQL RPC functions (locked strictly to `service_role`) for ACID multi-table transactions, atomic order numbering, inventory deduction/restoration, concurrency-safe table sessions, cash confirmation, bill splitting, and Razorpay webhook reconciliation.
    3. `supabase/migrations/00004_validate_split_participant_reconcile.sql` — updates `internal_reconcile_payment_success()` so a split participant can only be settled against the order and restaurant its parent bill split belongs to. Existing databases only need to run this file.
+   4. `supabase/migrations/00005_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`, which counts failed staff PIN attempts and applies the lockout atomically under a row lock. Run it before deploying the matching application change; existing databases only need to run this file.
 
 4. Seed development data (`Spice Bistro` demo restaurant, tables, menu, ingredients, recipe):
    - Either run `supabase/seed.sql` in the Supabase SQL Editor, or run:
