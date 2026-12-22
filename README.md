@@ -4,7 +4,7 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
 
 ## Portals & Roles
 
-- **Owner & Manager Console (`/admin`)**: Real-time revenue ledger, menu & category catalog, table & permanent QR management, staff invitations & PIN management, ingredient inventory & recipes, payments & refunds, PDF receipts, customer feedback, persistent alerts, analytics, and GST/Razorpay settings (owner-only core settings).
+- **Owner & Manager Console (`/admin`)**: Real-time revenue ledger, menu & category catalog (with bulk CSV import/export: template download, row-level preview, created/updated/skipped/failed report), table & permanent QR management, staff invitations & PIN management, ingredient inventory & recipes, payments & refunds, PDF receipts, customer feedback, persistent alerts, analytics, and GST/Razorpay settings (owner-only core settings).
 - **Kitchen Display System (`/kitchen`)**: High-contrast dark display with live elapsed timers, overdue indicators, low-stock alerts banner, sound notifications, and strict `PLACED → ACCEPTED → PREPARING → READY` transitions with zero financial exposure.
 - **Waiter / Floor Staff Portal (`/staff`)**: Live table grid, prominent `CALL WAITER` / `BILL REQUEST` / `FOOD READY` / `PAYMENT ISSUE` alerts, `SERVED` confirmation, cash collection reconciliation, table transfer, and guarded session closure.
 - **Customer QR Dining App (`/r/[restaurantSlug]/table/[qrToken]` & `/customer/*`)**: Permanent table QR entry, shared group dining sessions, menu browsing with customizations, cart & checkout, live order tracking, Razorpay UPI, Equal/Item-Based/Custom bill splitting, downloadable PDF receipts, post-meal feedback, and multiplayer table mini-games.

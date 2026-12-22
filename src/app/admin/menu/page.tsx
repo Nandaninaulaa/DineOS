@@ -14,6 +14,7 @@ import {
   Spinner,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { MenuCsvPanel } from '@/components/admin/MenuCsvPanel';
 import { formatINR } from '@/lib/utils';
 
 interface CategoryRow {
@@ -269,6 +270,8 @@ export default function AdminMenuPage() {
           </Button>
         </div>
       </div>
+
+      <MenuCsvPanel onImported={loadData} />
 
       {categories.length === 0 ? (
         <EmptyState
