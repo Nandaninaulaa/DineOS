@@ -113,10 +113,23 @@ export const placeOrderItemSchema = z.object({
   specialInstructions: z.string().trim().max(250).optional(),
 });
 
+export const idempotencyKeyRegex = /^[A-Za-z0-9:_-]+$/;
+
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, 'Idempotency key must be at least 8 characters')
+  .max(128, 'Idempotency key may not exceed 128 characters')
+  .regex(
+    idempotencyKeyRegex,
+    'Idempotency key may only contain letters, numbers, colons, hyphens, and underscores'
+  );
+
 export const placeOrderSchema = z.object({
   items: z.array(placeOrderItemSchema).min(1, 'Cart cannot be empty').max(50),
   specialInstructions: z.string().trim().max(500).optional(),
   paymentMethod: z.enum(['CASH', 'UPI']).default('CASH'),
+  idempotencyKey: idempotencyKeySchema.optional(),
 });
 
 export const updateOrderStatusSchema = z.object({
