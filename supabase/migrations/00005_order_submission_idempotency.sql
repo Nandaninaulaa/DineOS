@@ -5,8 +5,21 @@
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_restaurant_session_idempotency
-  ON public.orders (restaurant_id, table_session_id, idempotency_key)
+DROP INDEX IF EXISTS public.uq_orders_restaurant_session_idempotency;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_restaurant_session_actor_idempotency
+  ON public.orders (
+    restaurant_id,
+    table_session_id,
+    (
+      CASE
+        WHEN customer_id IS NOT NULL THEN 'customer:' || customer_id::text
+        WHEN guest_session_id IS NOT NULL AND LENGTH(TRIM(guest_session_id)) > 0 THEN 'guest:' || TRIM(guest_session_id)
+        ELSE 'session:' || table_session_id::text
+      END
+    ),
+    idempotency_key
+  )
   WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.order_idempotency_keys (
@@ -91,12 +104,20 @@ BEGIN
     );
     PERFORM pg_advisory_xact_lock(v_lock_key);
 
-    DELETE FROM public.order_idempotency_keys
-    WHERE restaurant_id = p_restaurant_id
-      AND table_session_id = p_table_session_id
-      AND actor_key = v_actor_key
-      AND idempotency_key = p_idempotency_key
-      AND expires_at <= NOW();
+    WITH expired AS (
+      DELETE FROM public.order_idempotency_keys
+      WHERE restaurant_id = p_restaurant_id
+        AND table_session_id = p_table_session_id
+        AND actor_key = v_actor_key
+        AND idempotency_key = p_idempotency_key
+        AND expires_at <= NOW()
+      RETURNING order_id
+    )
+    UPDATE public.orders
+    SET idempotency_key = NULL
+    FROM expired
+    WHERE public.orders.id = expired.order_id
+      AND public.orders.idempotency_key = p_idempotency_key;
 
     SELECT * INTO v_idem
     FROM public.order_idempotency_keys

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextResponse } from 'next/server';
 import {
@@ -295,6 +297,13 @@ function createFakeOrderDb() {
             idemRows[i].idempotency_key === key &&
             isOrderIdempotencyExpired(idemRows[i].expires_at, now)
           ) {
+            const expiredOrderId = idemRows[i].order_id;
+            if (expiredOrderId) {
+              const expiredOrder = orders.find((o) => o.id === expiredOrderId);
+              if (expiredOrder && expiredOrder.idempotency_key === key) {
+                expiredOrder.idempotency_key = null;
+              }
+            }
             idemRows.splice(i, 1);
           }
         }
@@ -331,6 +340,26 @@ function createFakeOrderDb() {
             },
           };
         }
+      }
+
+      if (
+        key &&
+        orders.some(
+          (o) =>
+            o.restaurant_id === restId &&
+            o.table_session_id === sessionId &&
+            buildOrderActorKey(o.customer_id, o.guest_session_id, o.table_session_id ?? '') ===
+              actorKey &&
+            o.idempotency_key === key
+        )
+      ) {
+        return {
+          data: null,
+          error: {
+            message:
+              'duplicate key value violates unique constraint "uq_orders_restaurant_session_actor_idempotency"',
+          },
+        };
       }
 
       seq += 1;
@@ -675,15 +704,39 @@ describe('Customer Order Submission Idempotency (#53)', () => {
       payload,
       '127.0.0.1'
     );
+    const orderGuest1 = await placeCustomerOrder(
+      { ...baseDining, customerId: null, guestSessionId: 'guest-shared-table-1' },
+      payload,
+      '127.0.0.1'
+    );
+    const orderGuest2 = await placeCustomerOrder(
+      { ...baseDining, customerId: null, guestSessionId: 'guest-shared-table-2' },
+      payload,
+      '127.0.0.1'
+    );
 
     const uniqueIds = new Set([
       orderRestA.order.id,
       orderRestB.order.id,
       orderSessionB.order.id,
       orderCustomerB.order.id,
+      orderGuest1.order.id,
+      orderGuest2.order.id,
     ]);
-    expect(uniqueIds.size).toBe(4);
-    expect(mocks.fakeDb!.orders).toHaveLength(4);
+    expect(uniqueIds.size).toBe(6);
+    expect(mocks.fakeDb!.orders).toHaveLength(6);
+  });
+
+  it('aligns migration 00005 orders unique index with actor-scoped idempotency', () => {
+    const sql = readFileSync(
+      resolve(process.cwd(), 'supabase/migrations/00005_order_submission_idempotency.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('DROP INDEX IF EXISTS public.uq_orders_restaurant_session_idempotency;');
+    expect(sql).toContain('uq_orders_restaurant_session_actor_idempotency');
+    expect(sql).toMatch(/ON public\.orders\s*\(\s*restaurant_id,\s*table_session_id,/);
+    expect(sql).toContain("WHEN customer_id IS NOT NULL THEN 'customer:' || customer_id::text");
+    expect(sql).toContain("ELSE 'session:' || table_session_id::text");
   });
 
   it('enforces key expiry and preserves availability/permission validation', async () => {

@@ -12,7 +12,7 @@ DineOS enforces transactional idempotency on `POST /api/customer/orders` (`place
 
 ## Server & Database Guarantees (`00005_order_submission_idempotency.sql`)
 
-- **Strict tenant & actor scoping:** `public.order_idempotency_keys` enforces uniqueness on `(restaurant_id, table_session_id, actor_key, idempotency_key)` where `actor_key` is `customer:<uuid>`, `guest:<guest_session_id>`, or `session:<table_session_id>`.
+- **Strict tenant & actor scoping:** Both `public.order_idempotency_keys` (`uq_order_idempotency_scope`) and `public.orders` (`uq_orders_restaurant_session_actor_idempotency`) enforce uniqueness on `(restaurant_id, table_session_id, actor_key, idempotency_key)` where `actor_key` is `customer:<uuid>`, `guest:<guest_session_id>`, or `session:<table_session_id>`, allowing distinct customers or guests sharing the same table session to submit independent orders even if they send identical keys.
 - **Canonical payload verification:** `payload_hash` (SHA-256 of canonical order details) prevents reusing an idempotency key with materially different items, quantities, instructions, or payment method (`409 Conflict`).
 - **Atomic concurrency lock:** `rpc_place_customer_order` acquires `pg_advisory_xact_lock` on the scoped key tuple and tracks `IN_PROGRESS` → `COMPLETED` inside the same database transaction as order/item/payment creation.
 - **Ambiguous timeout recovery:**
