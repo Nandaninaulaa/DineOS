@@ -124,6 +124,8 @@ README for the exact setup steps):
    splitting, Razorpay webhook reconciliation.
 3. `00004_validate_split_participant_reconcile.sql` — a follow-up hardening
    of the split-participant reconciliation RPC.
+4. `00006_razorpay_refund_confirmation.sql` — the `payment_refunds` table and
+   the RPCs that reserve, record and reconcile refunds.
 
 `supabase/seed.sql` (or `npm run db:seed`) loads the demo restaurant.
 
@@ -183,6 +185,14 @@ Cash is a first-class path too: waiters confirm cash collection
 (`src/app/api/staff/orders/[orderId]/confirm-cash`,
 `src/app/api/split-participants/[participantId]/confirm-cash`), and refunds
 are issued from the admin console.
+
+Refunds of Razorpay payments are reserved in `payment_refunds`, sent to
+Razorpay at most once, and count as refunded only once Razorpay reports them
+processed. Unknown outcomes (timeouts, 5xx) stay pending and are resolved by
+the admin status check, which only looks the refund up and marks it failed if
+Razorpay still has no record of it after two minutes, or by the `refund.created`,
+`refund.processed` and `refund.failed` webhooks, which the Razorpay webhook
+must subscribe to.
 
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.

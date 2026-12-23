@@ -16,6 +16,7 @@ import type {
   DbOrderItemRow,
   DbOrderRow,
   DbOrderStatusHistoryRow,
+  DbPaymentRefundRow,
   DbPaymentRow,
   DbProfileRow,
   DbReceiptRow,
@@ -44,6 +45,7 @@ import type {
   OrderModel,
   OrderStatusHistoryModel,
   PaymentModel,
+  PaymentRefundModel,
   ProfileModel,
   ReceiptModel,
   RecipeIngredientModel,
@@ -358,6 +360,24 @@ export function mapPayment(row: DbPaymentRow): PaymentModel {
     confirmedAt: row.confirmed_at,
     failureReason: row.failure_reason,
     refundedAmountPaise: Number(row.refunded_amount_paise ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapPaymentRefund(row: DbPaymentRefundRow): PaymentRefundModel {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    paymentId: row.payment_id,
+    requestKey: row.request_key,
+    amountPaise: Number(row.amount_paise),
+    reason: row.reason,
+    status: row.status,
+    providerRefundId: row.provider_refund_id,
+    failureReason: row.failure_reason,
+    actorUserId: row.actor_user_id,
+    actorMemberId: row.actor_member_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
