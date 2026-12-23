@@ -196,8 +196,9 @@ async function checkUpstashAtomic(
     }
 
     const countEntry = payload[0] as { result?: unknown; error?: unknown } | undefined;
+    const expireEntry = payload[1] as { result?: unknown; error?: unknown } | undefined;
     const ttlEntry = payload[2] as { result?: unknown; error?: unknown } | undefined;
-    if (countEntry?.error || ttlEntry?.error) {
+    if (countEntry?.error || expireEntry?.error || ttlEntry?.error) {
       return failClosedResult(limit, now, 'store_error');
     }
 

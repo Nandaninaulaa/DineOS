@@ -199,6 +199,22 @@ describe('distributed rate limiter (#51)', () => {
     expect(badJson.allowed).toBe(false);
     expect(badJson.unavailable).toBe(true);
     expect(badJson.reason).toBe('store_error');
+
+    // Partial failure: INCR and TTL succeed, but EXPIRE returns an error.
+    const partialFailFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify([{ result: 1 }, { error: 'ERR expire failed' }, { result: -1 }]),
+        { status: 200 }
+      );
+    const partialFail = await checkRateLimit('login:ip1', {
+      limit: 5,
+      windowSeconds: 60,
+      fetchFn: partialFailFetch,
+      env: upstashEnv,
+    });
+    expect(partialFail.allowed).toBe(false);
+    expect(partialFail.unavailable).toBe(true);
+    expect(partialFail.reason).toBe('store_error');
   });
 
   it('fails closed on store timeout (AbortError)', async () => {
