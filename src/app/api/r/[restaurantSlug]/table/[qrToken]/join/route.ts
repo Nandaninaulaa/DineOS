@@ -5,7 +5,7 @@ import {
   getOrCreateGuestSessionId,
 } from '@/lib/auth/session';
 import { getClientIp, jsonError } from '@/lib/http/responses';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { resolveTableQrAndJoinSession } from '@/services/tables';
 
 const bodySchema = z.object({
@@ -18,12 +18,9 @@ export async function POST(
 ) {
   try {
     const ip = getClientIp(request);
-    const rl = await checkRateLimit(`qr-join:${ip || 'local'}`, {
-      limit: 60,
-      windowSeconds: 300,
-    });
+    const rl = await checkRateLimit(`qr-join:${ip || 'local'}`, RATE_LIMIT_POLICIES.qrJoin);
     if (!rl.allowed) {
-      return NextResponse.json({ error: 'Too many scan requests. Please wait.' }, { status: 429 });
+      return rateLimitResponse(rl, 'Too many scan requests. Please wait.');
     }
 
     const { restaurantSlug, qrToken } = await context.params;
