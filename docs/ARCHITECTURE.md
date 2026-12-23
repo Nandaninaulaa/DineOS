@@ -194,6 +194,13 @@ Razorpay still has no record of it after two minutes, or by the `refund.created`
 `refund.processed` and `refund.failed` webhooks, which the Razorpay webhook
 must subscribe to.
 
+A refund event that cannot be applied yet, because its payment is not recorded
+as captured or the amount exceeds the remaining balance, stays `PENDING` in
+`payment_webhook_events` instead of being consumed. Capturing the payment
+replays its pending events in the same transaction, and delivering the same
+event again retries it. An event over the balance of an already captured payment
+stays `PENDING` for manual review.
+
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.
 
@@ -214,6 +221,8 @@ Tests use Vitest (`vitest.config.ts`) and live under `tests/`:
   analytics CSV export, Supabase mappers, origin handling.
 - `tests/integration/` — API route behaviour with mocked Supabase
   (`tests/mocks/`).
+- `tests/sql/` — the real migrations and refund RPCs on in-process PGlite, plus
+  a locking suite that needs a real PostgreSQL server.
 - `tests/phase*/` — broader scenario suites grouped by delivery phase.
 
 Run them with:
@@ -223,6 +232,17 @@ npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
 npm run lint        # eslint
 npm run build       # production build
+```
+
+PGlite has a single connection, so blocking between transactions is tested
+separately. That suite is skipped unless `TEST_DATABASE_URL` points at a
+disposable PostgreSQL server. It creates and drops its own database, but leaves
+the `anon`, `authenticated` and `service_role` roles on the server. For example:
+
+```bash
+docker run --rm -d --name dineos-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54329/postgres npx vitest run tests/sql
+docker stop dineos-test-pg
 ```
 
 Pull requests are checked for lint, types, tests and build. New business

@@ -520,6 +520,7 @@ export async function verifyAndCaptureRazorpayPayment(
   const rpcRes = unwrapData<{
     payment: DbPaymentRow;
     alreadyProcessed: boolean;
+    failedRefunds: DbPaymentRefundRow[];
   }>(
     await db.rpc('rpc_capture_razorpay_payment', {
       p_payment_id: paymentRowRaw.id,
@@ -536,6 +537,9 @@ export async function verifyAndCaptureRazorpayPayment(
 
   await ensureReceiptForOrder(result.payment.orderId).catch((e) =>
     console.error('[Receipt update after Razorpay verify]', e)
+  );
+  await alertFailedRefunds(rpcRes.failedRefunds).catch((e) =>
+    console.error('[Refund alert after Razorpay verify]', e)
   );
 
   return result;
@@ -601,6 +605,7 @@ export async function processRazorpayWebhook(
     duplicate: boolean;
     orderId: string | null;
     failedAlert: { restaurantId: string; orderId: string; reason: string } | null;
+    failedRefunds?: DbPaymentRefundRow[];
   }>(
     await db.rpc('rpc_process_razorpay_webhook', {
       p_event_id: eventId,
@@ -627,9 +632,26 @@ export async function processRazorpayWebhook(
     await ensureReceiptForOrder(outcome.orderId).catch((e) =>
       console.error('[Receipt update after webhook]', e)
     );
+    await alertFailedRefunds(outcome.failedRefunds);
   }
 
-  return outcome;
+  // The route echoes this to Razorpay, so the refund rows stay out of it.
+  const { duplicate, orderId, failedAlert } = outcome;
+  return { duplicate, orderId, failedAlert };
+}
+
+async function alertFailedRefunds(rows: DbPaymentRefundRow[] = []) {
+  for (const refund of rows.map(mapPaymentRefund)) {
+    await createOrTouchAlert({
+      restaurantId: refund.restaurantId,
+      type: 'PAYMENT_FAILED',
+      title: 'Razorpay refund failed',
+      description: refund.failureReason || 'Razorpay could not process this refund',
+      relatedEntityType: 'payment',
+      relatedEntityId: refund.paymentId,
+      dedupeKey: buildAlertDedupeKey('PAYMENT_FAILED', refund.id),
+    });
+  }
 }
 
 async function processRazorpayRefundEvent(
@@ -660,16 +682,7 @@ async function processRazorpayRefundEvent(
   );
 
   if (outcome.refund?.status === 'FAILED') {
-    const refund = mapPaymentRefund(outcome.refund);
-    await createOrTouchAlert({
-      restaurantId: refund.restaurantId,
-      type: 'PAYMENT_FAILED',
-      title: 'Razorpay refund failed',
-      description: refund.failureReason || 'Razorpay could not process this refund',
-      relatedEntityType: 'payment',
-      relatedEntityId: refund.paymentId,
-      dedupeKey: buildAlertDedupeKey('PAYMENT_FAILED', refund.id),
-    });
+    await alertFailedRefunds([outcome.refund]);
   }
 
   return { duplicate: outcome.duplicate, orderId: null, failedAlert: null };

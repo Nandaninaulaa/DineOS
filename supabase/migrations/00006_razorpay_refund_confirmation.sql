@@ -291,8 +291,134 @@ BEGIN
 END;
 $$;
 
--- Reconciles refund.* webhooks. The tenant always comes from our own payment
--- row, never from the payload.
+-- Finds stored refund events that still wait for their payment to be captured.
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_pending_refund
+  ON public.payment_webhook_events ((payload #>> '{payload,refund,entity,payment_id}'))
+  WHERE status = 'PENDING';
+
+-- Applies one stored refund event and marks it PROCESSED. Returns NULL and
+-- leaves the event PENDING while it cannot be applied: the payment is unknown
+-- or not captured yet, or the amount exceeds what is left to refund. The tenant
+-- always comes from our own payment row, never from the payload.
+CREATE OR REPLACE FUNCTION public.internal_apply_razorpay_refund_event(
+  p_webhook_id UUID,
+  p_razorpay_payment_id TEXT,
+  p_provider_refund_id TEXT,
+  p_amount_paise INT,
+  p_status refund_status,
+  p_reference TEXT,
+  p_failure_reason TEXT
+) RETURNS public.payment_refunds
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_payment public.payments%ROWTYPE;
+  v_refund public.payment_refunds%ROWTYPE;
+BEGIN
+  SELECT * INTO v_payment
+  FROM public.payments
+  WHERE razorpay_payment_id = p_razorpay_payment_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  UPDATE public.payment_webhook_events
+  SET restaurant_id = v_payment.restaurant_id
+  WHERE id = p_webhook_id;
+
+  IF v_payment.status NOT IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED') THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT * INTO v_refund
+  FROM public.payment_refunds
+  WHERE payment_id = v_payment.id AND provider_refund_id = p_provider_refund_id;
+
+  -- The webhook can arrive before the API response that carries the refund ID.
+  IF NOT FOUND THEN
+    SELECT * INTO v_refund
+    FROM public.payment_refunds
+    WHERE payment_id = v_payment.id
+      AND id::text = p_reference
+      AND provider_refund_id IS NULL
+      AND amount_paise = p_amount_paise;
+  END IF;
+
+  -- Refunds issued from the Razorpay dashboard have no row here yet.
+  IF v_refund.id IS NULL THEN
+    IF p_amount_paise > v_payment.amount_paise - v_payment.refunded_amount_paise THEN
+      RETURN NULL;
+    END IF;
+
+    INSERT INTO public.payment_refunds (restaurant_id, payment_id, amount_paise, reason)
+    VALUES (v_payment.restaurant_id, v_payment.id, p_amount_paise, 'Refund issued from Razorpay')
+    RETURNING * INTO v_refund;
+  END IF;
+
+  v_refund := public.internal_transition_refund(
+    v_refund.id, p_status, p_provider_refund_id, p_failure_reason, 'webhook'
+  );
+
+  UPDATE public.payment_webhook_events
+  SET status = 'PROCESSED', processed_at = NOW()
+  WHERE id = p_webhook_id;
+
+  RETURN v_refund;
+END;
+$$;
+
+-- Applies the refund events that arrived before this payment was captured.
+-- Returns the refunds that failed, so the caller can alert staff.
+CREATE OR REPLACE FUNCTION public.internal_replay_razorpay_refund_events(
+  p_payment_id UUID
+) RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event RECORD;
+BEGIN
+  FOR v_event IN
+    SELECT e.id, e.payload #> '{payload,refund,entity}' AS entity
+    FROM public.payment_webhook_events e
+    JOIN public.payments p
+      ON p.razorpay_payment_id = e.payload #>> '{payload,refund,entity,payment_id}'
+    WHERE p.id = p_payment_id AND e.status = 'PENDING'
+    ORDER BY e.processed_at, e.id
+  LOOP
+    -- Reads the payload the same way as processRazorpayRefundEvent().
+    PERFORM public.internal_apply_razorpay_refund_event(
+      v_event.id,
+      v_event.entity ->> 'payment_id',
+      v_event.entity ->> 'id',
+      (v_event.entity ->> 'amount')::int,
+      CASE v_event.entity ->> 'status'
+        WHEN 'processed' THEN 'PROCESSED'
+        WHEN 'failed' THEN 'FAILED'
+        ELSE 'PENDING'
+      END::refund_status,
+      COALESCE(NULLIF(v_event.entity #>> '{notes,refund_id}', ''), v_event.entity ->> 'receipt'),
+      NULL
+    );
+  END LOOP;
+
+  RETURN (
+    SELECT COALESCE(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
+    FROM public.payment_refunds r
+    WHERE r.payment_id = p_payment_id AND r.status = 'FAILED'
+  );
+END;
+$$;
+
+-- Reconciles refund.* webhooks. An event that cannot be applied yet stays
+-- PENDING until the payment is captured or the same event is delivered again.
+-- shortcut: an event over the balance of an already captured payment waits for
+-- manual review, add a staff alert if these ever show up.
 CREATE OR REPLACE FUNCTION public.rpc_process_razorpay_refund_webhook(
   p_event_id TEXT,
   p_event_type TEXT,
@@ -310,63 +436,33 @@ SET search_path = public
 AS $$
 DECLARE
   v_webhook_id UUID;
-  v_payment public.payments%ROWTYPE;
   v_refund public.payment_refunds%ROWTYPE;
 BEGIN
+  -- Before capture our payment row does not hold this payment ID, so there is no
+  -- row to lock. This lock stops a capture from missing an event being stored.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_razorpay_payment_id, 0));
+
   INSERT INTO public.payment_webhook_events (provider, event_id, event_type, payload, status)
-  VALUES ('RAZORPAY', p_event_id, p_event_type, COALESCE(p_payload, '{}'::jsonb), 'PROCESSED')
-  ON CONFLICT (event_id) DO NOTHING
-  RETURNING id INTO v_webhook_id;
+  VALUES ('RAZORPAY', p_event_id, p_event_type, COALESCE(p_payload, '{}'::jsonb), 'PENDING')
+  ON CONFLICT (event_id) DO NOTHING;
+
+  SELECT id INTO v_webhook_id
+  FROM public.payment_webhook_events
+  WHERE event_id = p_event_id AND status = 'PENDING';
 
   IF v_webhook_id IS NULL THEN
     RETURN jsonb_build_object('duplicate', true, 'refund', NULL);
   END IF;
 
-  SELECT * INTO v_payment
-  FROM public.payments
-  WHERE razorpay_payment_id = p_razorpay_payment_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('duplicate', false, 'refund', NULL);
-  END IF;
-
-  UPDATE public.payment_webhook_events
-  SET restaurant_id = v_payment.restaurant_id
-  WHERE id = v_webhook_id;
-
-  SELECT * INTO v_refund
-  FROM public.payment_refunds
-  WHERE payment_id = v_payment.id AND provider_refund_id = p_provider_refund_id;
-
-  -- The webhook can arrive before the API response that carries the refund ID.
-  IF NOT FOUND THEN
-    SELECT * INTO v_refund
-    FROM public.payment_refunds
-    WHERE payment_id = v_payment.id
-      AND id::text = p_reference
-      AND provider_refund_id IS NULL
-      AND amount_paise = p_amount_paise;
-  END IF;
-
-  -- Refunds issued from the Razorpay dashboard have no row here yet. Automatic
-  -- refunds of payments we never recorded as successful are ignored.
-  IF v_refund.id IS NULL THEN
-    IF v_payment.status NOT IN ('SUCCESS', 'PARTIALLY_REFUNDED')
-       OR p_amount_paise > v_payment.amount_paise - v_payment.refunded_amount_paise THEN
-      RETURN jsonb_build_object('duplicate', false, 'refund', NULL);
-    END IF;
-
-    INSERT INTO public.payment_refunds (restaurant_id, payment_id, amount_paise, reason)
-    VALUES (v_payment.restaurant_id, v_payment.id, p_amount_paise, 'Refund issued from Razorpay')
-    RETURNING * INTO v_refund;
-  END IF;
-
-  v_refund := public.internal_transition_refund(
-    v_refund.id, p_status, p_provider_refund_id, p_failure_reason, 'webhook'
+  v_refund := public.internal_apply_razorpay_refund_event(
+    v_webhook_id, p_razorpay_payment_id, p_provider_refund_id, p_amount_paise,
+    p_status, p_reference, p_failure_reason
   );
 
-  RETURN jsonb_build_object('duplicate', false, 'refund', to_jsonb(v_refund));
+  RETURN jsonb_build_object(
+    'duplicate', false,
+    'refund', CASE WHEN v_refund.id IS NOT NULL THEN to_jsonb(v_refund) END
+  );
 END;
 $$;
 
@@ -428,8 +524,9 @@ BEGIN
 END;
 $$;
 
--- The next two functions change only in their status checks: a late or repeated
--- capture/failure event must not overwrite a refunded payment.
+-- The next two functions differ from 00002 in two ways: a late or repeated
+-- capture/failure event must not overwrite a refunded payment, and a capture
+-- replays the refund events that arrived before it.
 CREATE OR REPLACE FUNCTION public.rpc_capture_razorpay_payment(
   p_payment_id UUID,
   p_razorpay_payment_id TEXT,
@@ -441,7 +538,11 @@ SET search_path = public
 AS $$
 DECLARE
   v_payment public.payments%ROWTYPE;
+  v_failed_refunds JSONB;
 BEGIN
+  -- Same lock, taken before the payment row, as rpc_process_razorpay_refund_webhook().
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_razorpay_payment_id, 0));
+
   SELECT * INTO v_payment
   FROM public.payments
   WHERE id = p_payment_id
@@ -452,7 +553,7 @@ BEGIN
   END IF;
 
   IF v_payment.status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED') THEN
-    RETURN jsonb_build_object('payment', to_jsonb(v_payment), 'alreadyProcessed', true);
+    RETURN jsonb_build_object('payment', to_jsonb(v_payment), 'alreadyProcessed', true, 'failedRefunds', '[]'::jsonb);
   END IF;
 
   UPDATE public.payments
@@ -472,7 +573,14 @@ BEGIN
     'UPI'
   );
 
-  RETURN jsonb_build_object('payment', to_jsonb(v_payment), 'alreadyProcessed', false);
+  v_failed_refunds := public.internal_replay_razorpay_refund_events(v_payment.id);
+  SELECT * INTO v_payment FROM public.payments WHERE id = v_payment.id;
+
+  RETURN jsonb_build_object(
+    'payment', to_jsonb(v_payment),
+    'alreadyProcessed', false,
+    'failedRefunds', v_failed_refunds
+  );
 END;
 $$;
 
@@ -492,6 +600,7 @@ DECLARE
   v_webhook_id UUID;
   v_payment public.payments%ROWTYPE;
   v_reason TEXT;
+  v_failed_refunds JSONB := '[]'::jsonb;
 BEGIN
   INSERT INTO public.payment_webhook_events (provider, event_id, event_type, payload, status)
   VALUES ('RAZORPAY', p_event_id, p_event_type, COALESCE(p_payload, '{}'::jsonb), 'PROCESSED')
@@ -505,6 +614,9 @@ BEGIN
   IF p_razorpay_order_id IS NULL OR p_razorpay_order_id = '' THEN
     RETURN jsonb_build_object('duplicate', false, 'orderId', NULL, 'failedAlert', NULL);
   END IF;
+
+  -- Same lock, taken before the payment row, as rpc_process_razorpay_refund_webhook().
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_razorpay_payment_id, 0));
 
   SELECT * INTO v_payment
   FROM public.payments
@@ -535,8 +647,15 @@ BEGIN
         v_payment.amount_paise,
         'UPI'
       );
+
+      v_failed_refunds := public.internal_replay_razorpay_refund_events(v_payment.id);
     END IF;
-    RETURN jsonb_build_object('duplicate', false, 'orderId', v_payment.order_id, 'failedAlert', NULL);
+    RETURN jsonb_build_object(
+      'duplicate', false,
+      'orderId', v_payment.order_id,
+      'failedAlert', NULL,
+      'failedRefunds', v_failed_refunds
+    );
   END IF;
 
   IF p_event_type = 'payment.failed'
@@ -575,6 +694,12 @@ GRANT EXECUTE ON FUNCTION public.rpc_reserve_razorpay_refund(UUID, UUID, UUID, I
 
 REVOKE ALL ON FUNCTION public.rpc_record_razorpay_refund_result(UUID, UUID, refund_status, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_record_razorpay_refund_result(UUID, UUID, refund_status, TEXT, TEXT, TEXT) TO service_role;
+
+REVOKE ALL ON FUNCTION public.internal_apply_razorpay_refund_event(UUID, TEXT, TEXT, INT, refund_status, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.internal_apply_razorpay_refund_event(UUID, TEXT, TEXT, INT, refund_status, TEXT, TEXT) TO service_role;
+
+REVOKE ALL ON FUNCTION public.internal_replay_razorpay_refund_events(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.internal_replay_razorpay_refund_events(UUID) TO service_role;
 
 REVOKE ALL ON FUNCTION public.rpc_process_razorpay_refund_webhook(TEXT, TEXT, JSONB, TEXT, TEXT, INT, refund_status, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_process_razorpay_refund_webhook(TEXT, TEXT, JSONB, TEXT, TEXT, INT, refund_status, TEXT, TEXT) TO service_role;

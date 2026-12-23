@@ -15,7 +15,7 @@ vi.mock('@/lib/db', async (importOriginal) => ({
   requireSupabaseDb: () => ({ rpc: mocks.rpc, from: mocks.from }),
 }));
 vi.mock('@/services/alerts', () => ({ createOrTouchAlert: mocks.alert }));
-vi.mock('@/services/receipts', () => ({ ensureReceiptForOrder: vi.fn() }));
+vi.mock('@/services/receipts', () => ({ ensureReceiptForOrder: vi.fn(async () => null) }));
 
 const fetchMock = vi.fn();
 const KEY = '7b0c2f9e-3a51-4d6b-9c1e-2f8a4b6d0e11';
@@ -282,6 +282,27 @@ describe('processRazorpayWebhook', () => {
     mocks.rpc.mockResolvedValueOnce({ data: { duplicate: true, refund: null }, error: null });
     await expect(send('refund.processed', refundEvent())).resolves.toMatchObject({ duplicate: true });
     expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it('alerts staff about a failed refund replayed by payment.captured', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        duplicate: false,
+        orderId: 'order-row-1',
+        failedAlert: null,
+        failedRefunds: [{ ...refundRow, status: 'FAILED', failure_reason: 'bank' }],
+      },
+      error: null,
+    });
+    await send('payment.captured', { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } });
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'PAYMENT_FAILED',
+        title: 'Razorpay refund failed',
+        description: 'bank',
+        relatedEntityId: 'payment-1',
+      })
+    );
   });
 
   it('rejects a bad signature', async () => {

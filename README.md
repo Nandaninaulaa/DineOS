@@ -41,7 +41,8 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
 
 ## Quality Checks & Tests
 
-- **Unit & Domain Tests (Vitest)**: `npm test`
+- **Unit & Domain Tests (Vitest)**: `npm test` (includes the refund SQL scenarios in `tests/sql`, run on in-process PGlite)
+- **Refund Locking Tests (real PostgreSQL)**: skipped unless `TEST_DATABASE_URL` is set; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#tests)
 - **TypeScript Strict Check**: `npm run typecheck`
 - **ESLint**: `npm run lint`
 - **Production Build**: `npm run build`
