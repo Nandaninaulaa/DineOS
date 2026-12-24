@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Star } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Select, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { useLocale } from '@/contexts/LocaleContext';
 import { formatDateTime } from '@/lib/utils';
 
 interface EligibleOrder {
@@ -61,6 +62,7 @@ function RatingGroup({
 
 export default function CustomerFeedbackPage() {
   const { toast } = useToast();
+  const { t } = useLocale();
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<EligibleOrder[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -132,10 +134,10 @@ export default function CustomerFeedbackPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not submit feedback', kind: 'error' });
+        toast({ title: t('feedback.failed'), kind: 'error' });
         return;
       }
-      toast({ title: 'Thank you for your feedback!', kind: 'success' });
+      toast({ title: t('feedback.success'), kind: 'success' });
       await loadWorkspace();
     } finally {
       setSubmitting(false);
@@ -149,7 +151,7 @@ export default function CustomerFeedbackPage() {
   return (
     <div className="max-w-xl space-y-6">
       <div>
-        <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">Dining feedback</h1>
+        <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">{t('feedback.title')}</h1>
         <p className="text-xs text-[#5e554a]">
           Share your rating once an order has been served or completed
         </p>
@@ -158,14 +160,14 @@ export default function CustomerFeedbackPage() {
       {orders.length === 0 ? (
         <EmptyState
           icon={<Star className="h-8 w-8" strokeWidth={1.5} />}
-          title="No served orders ready for feedback"
-          subtitle="Feedback unlocks automatically once your order is served at the table."
+          title={t('feedback.empty')}
+          subtitle={t('feedback.emptyDescription')}
           action={
             <Link
               href="/customer/orders"
               className="inline-flex h-9 items-center rounded-lg bg-[#c2410c] px-4 text-xs font-medium text-white"
             >
-              Track orders
+              {t('common.orders')}
             </Link>
           }
         />
@@ -183,7 +185,7 @@ export default function CustomerFeedbackPage() {
             >
               {orders.map((o) => (
                 <option key={o.id} value={o.id}>
-                  Order #{o.orderNumber} · {o.restaurantName} ({formatDateTime(o.createdAt)})
+                  {t('orders.orderNumber', { number: o.orderNumber })} · {o.restaurantName} ({formatDateTime(o.createdAt)})
                 </option>
               ))}
             </Select>
@@ -239,7 +241,7 @@ export default function CustomerFeedbackPage() {
             </label>
 
             <Button type="submit" loading={submitting} className="w-full">
-              {selectedOrder?.feedback ? 'Update feedback' : 'Submit feedback'}
+              {selectedOrder?.feedback ? t('profile.save') : t('feedback.submit')}
             </Button>
           </form>
         </Card>
