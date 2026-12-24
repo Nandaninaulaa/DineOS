@@ -9,7 +9,7 @@ import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primit
 import { useToast } from '@/components/ui/Toast';
 import { useCart } from '@/contexts/CartContext';
 import { formatINR } from '@/lib/utils';
-import { calculateOrderPricing } from '@/services/orders/logic';
+import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 
 export default function CustomerCartPage() {
   const router = useRouter();
@@ -75,15 +75,17 @@ export default function CustomerCartPage() {
   }
 
   const taxConfig = ctx.dining.restaurant.taxConfig;
-  const pricing = calculateOrderPricing(
-    items.map((item) => ({
+  const pricing = calculateConfigurableOrderPricing({
+    lines: items.map((item) => ({
       basePricePaise: item.menuItem.pricePaise,
       customizations: item.customizations.map((c) => ({ priceDeltaPaise: c.priceDeltaPaise })),
       quantity: item.quantity,
+      menuItemId: item.menuItem.id,
+      categoryId: item.menuItem.categoryId,
     })),
     taxConfig,
-    0
-  );
+    customerId: ctx.user?.id ?? null,
+  });
 
   const allowCash = ctx.dining.restaurant.paymentConfig.allowCash;
   const allowOnline = ctx.dining.restaurant.paymentConfig.allowOnline;
@@ -285,6 +287,12 @@ export default function CustomerCartPage() {
                   {formatINR(subtotalPaise)}
                 </span>
               </div>
+              {pricing.discountAmountPaise > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>{pricing.pricingSnapshot.discount?.label ?? 'Discount'}</span>
+                  <span className="font-mono tabular-nums">−{formatINR(pricing.discountAmountPaise)}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>
                   Tax ({taxConfig.taxRatePercent}%
@@ -308,6 +316,7 @@ export default function CustomerCartPage() {
               </div>
             </div>
 
+            <p className="text-[10px] text-[#737373]">Final charges are recalculated and validated by the server when you place the order.</p>
             <Button
               type="submit"
               loading={submitting}
