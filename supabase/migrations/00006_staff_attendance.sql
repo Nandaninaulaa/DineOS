@@ -57,3 +57,67 @@ CREATE POLICY "attendance_audit_manager_read" ON public.staff_attendance_audit
 REVOKE ALL ON public.staff_attendance, public.staff_attendance_audit FROM anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.staff_attendance TO service_role;
 GRANT SELECT, INSERT ON public.staff_attendance_audit TO service_role;
+
+CREATE OR REPLACE FUNCTION public.rpc_correct_staff_attendance(
+  p_attendance_id UUID,
+  p_restaurant_id UUID,
+  p_actor_user_id UUID,
+  p_actor_member_id UUID,
+  p_clock_in_at TIMESTAMPTZ,
+  p_clock_out_at TIMESTAMPTZ,
+  p_reason TEXT
+)
+RETURNS public.staff_attendance
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_before public.staff_attendance%ROWTYPE;
+  v_after public.staff_attendance%ROWTYPE;
+BEGIN
+  IF length(trim(coalesce(p_reason, ''))) < 5 OR length(p_reason) > 500 THEN
+    RAISE EXCEPTION 'A correction reason between 5 and 500 characters is required.';
+  END IF;
+  IF p_clock_out_at IS NOT NULL AND p_clock_out_at < p_clock_in_at THEN
+    RAISE EXCEPTION 'Clock-out must be at or after clock-in.';
+  END IF;
+
+  SELECT * INTO v_before
+  FROM public.staff_attendance
+  WHERE id = p_attendance_id AND restaurant_id = p_restaurant_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Attendance record not found.';
+  END IF;
+  IF p_clock_out_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_before.breaks) AS b
+    WHERE b->>'endedAt' IS NULL OR b->>'endedAt' = 'null'
+  ) THEN
+    RAISE EXCEPTION 'Close the active break before closing this attendance record.';
+  END IF;
+
+  UPDATE public.staff_attendance
+  SET clock_in_at = p_clock_in_at,
+      clock_out_at = p_clock_out_at,
+      correction_reason = trim(p_reason),
+      corrected_at = clock_timestamp(),
+      corrected_by = p_actor_user_id,
+      updated_at = clock_timestamp()
+  WHERE id = p_attendance_id
+  RETURNING * INTO v_after;
+
+  INSERT INTO public.staff_attendance_audit (
+    restaurant_id, attendance_id, actor_user_id, actor_member_id,
+    reason, before_record, after_record
+  ) VALUES (
+    p_restaurant_id, p_attendance_id, p_actor_user_id, p_actor_member_id,
+    trim(p_reason), to_jsonb(v_before), to_jsonb(v_after)
+  );
+
+  RETURN v_after;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rpc_correct_staff_attendance(UUID, UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_correct_staff_attendance(UUID, UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) TO service_role;
