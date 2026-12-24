@@ -478,6 +478,7 @@ export interface DbStockMovementRow {
   notes: string | null;
   performed_by: string | null;
   created_at: string;
+  wastage_reason?: string | null;
 }
 
 export interface DbFeedbackRow {
