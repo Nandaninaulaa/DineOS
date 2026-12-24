@@ -26,7 +26,7 @@ interface RestaurantSettingsPayload {
     sgstPercent?: number;
     pricesIncludeTax?: boolean;
     serviceChargeApplyAfterDiscount?: boolean;
-    discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; minimumSubtotalPaise?: number; startsAt?: string | null; endsAt?: string | null; requiresCustomer?: boolean }>;
+    discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; minimumSubtotalPaise?: number; startsAt?: string | null; endsAt?: string | null; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
   };
   paymentConfig: {
     allowCash: boolean;
@@ -265,6 +265,18 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, priority: Number(e.target.value) } : item) } })} />
                 <Input label="Minimum order value (paise)" type="number" min="0" step="1" disabled={!canEdit} value={rule.minimumSubtotalPaise ?? ''}
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, minimumSubtotalPaise: e.target.value ? Number(e.target.value) : undefined } : item) } })} />
+                <Input label="Starts at (optional)" type="datetime-local" disabled={!canEdit} value={rule.startsAt ? new Date(rule.startsAt).toISOString().slice(0, 16) : ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, startsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
+                <Input label="Ends at (optional)" type="datetime-local" disabled={!canEdit} value={rule.endsAt ? new Date(rule.endsAt).toISOString().slice(0, 16) : ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, endsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
+                <Input label="Menu item IDs (comma-separated)" disabled={!canEdit} value={(rule.menuItemIds ?? []).join(',')}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, menuItemIds: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) } : item) } })} />
+                <Input label="Category IDs (comma-separated)" disabled={!canEdit} value={(rule.categoryIds ?? []).join(',')}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, categoryIds: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) } : item) } })} />
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canEdit} checked={Boolean(rule.requiresCustomer)}
+                    onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, requiresCustomer: e.target.checked } : item) } })} /> Signed-in customers only</label>
+                </div>
                 <div className="flex items-center justify-between gap-3">
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canEdit} checked={rule.enabled}
                     onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, enabled: e.target.checked } : item) } })} /> Enabled</label>
