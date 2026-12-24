@@ -399,6 +399,7 @@ if (sequence === requestSequence.current) {
               <span>{t('common.subtotal')}</span>
               <span className="font-mono tabular-nums">{formatINR(order.subtotalPaise)}</span>
             </div>
+            {order.discountAmountPaise > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span className="font-mono tabular-nums">−{formatINR(order.discountAmountPaise)}</span></div>}
             <div className="flex justify-between">
               <span>{t('common.tax')}</span>
               <span className="font-mono tabular-nums">{formatINR(order.taxAmountPaise)}</span>
