@@ -106,7 +106,8 @@ export default function AdminMenuTranslationsPage() {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {LOCALES.filter((locale) => locale !== 'en').map((locale) => {
-              const values = (changes[row.id] ?? row.translations)?.[locale] ?? {};
+              const values: { name?: string; description?: string; groupName?: string } =
+                (changes[row.id] ?? row.translations)?.[locale] ?? {};
               return (
                 <fieldset key={locale} className="space-y-3 rounded-lg border p-3 min-w-0">
                   <legend className="px-1 text-sm font-medium">{DISPLAY_NAMES[locale]}</legend>
