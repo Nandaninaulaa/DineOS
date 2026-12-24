@@ -240,3 +240,11 @@ BEGIN
   );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.rpc_place_customer_order(
+  UUID, UUID, UUID, UUID, TEXT, order_status, INT, INT, INT, INT, INT, payment_method, TEXT, JSONB, TEXT, TEXT, INT
+) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.rpc_place_customer_order(
+  UUID, UUID, UUID, UUID, TEXT, order_status, INT, INT, INT, INT, INT, payment_method, TEXT, JSONB, TEXT, TEXT, INT
+) TO service_role;
