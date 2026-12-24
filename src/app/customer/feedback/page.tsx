@@ -241,7 +241,7 @@ export default function CustomerFeedbackPage() {
             </label>
 
             <Button type="submit" loading={submitting} className="w-full">
-              {selectedOrder?.feedback ? t('profile.save') : t('feedback.submit')}
+              {selectedOrder?.feedback ? t('feedback.update') : t('feedback.submit')}
             </Button>
           </form>
         </Card>
