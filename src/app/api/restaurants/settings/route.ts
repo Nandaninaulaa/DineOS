@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireRestaurantAccess } from '@/lib/auth/session';
 import { isSmtpConfigured } from '@/lib/email/smtp';
 import { getClientIp, jsonError } from '@/lib/http/responses';
-import { PERMISSIONS } from '@/lib/permissions/rbac';
+import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
 import { getRestaurantById, updateRestaurantSettings } from '@/services/restaurants';
 
 export async function GET() {
@@ -13,6 +13,7 @@ export async function GET() {
       restaurant,
       smtpConfigured: isSmtpConfigured(),
       canEditCoreSettings: actor.role === 'OWNER',
+      canManagePricing: hasPermission(actor.role, actor.permissions, PERMISSIONS.PRICING_MANAGE),
     });
   } catch (err) {
     return jsonError(err);
