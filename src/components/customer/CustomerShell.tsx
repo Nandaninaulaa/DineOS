@@ -166,7 +166,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               const Icon = item.icon;
               const active =
                 pathname === item.href ||
-                (item.href !== '/customer' && pathname.startsWith(`${item.href}/`));
+                pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}
@@ -260,7 +260,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
             const active =
               pathname === item.href ||
-              (item.href !== '/customer' && pathname.startsWith(`${item.href}/`));
+              pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
