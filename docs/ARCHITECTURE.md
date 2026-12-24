@@ -60,6 +60,8 @@ already in a service; call it from both.
 
 ## API routes
 
+See the [API reference](./API.md) for methods, inputs, responses and access requirements.
+
 Routes are grouped by caller, mirroring the portals:
 
 - `src/app/api/admin/**` — owner/manager operations (menu, categories,
