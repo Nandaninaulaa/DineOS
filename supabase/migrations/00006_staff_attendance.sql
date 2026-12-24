@@ -92,8 +92,8 @@ BEGIN
     RAISE EXCEPTION 'Attendance record not found.';
   END IF;
   IF p_clock_out_at IS NOT NULL AND EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v_before.breaks) AS b
-    WHERE b->>'endedAt' IS NULL OR b->>'endedAt' = 'null'
+    SELECT 1 FROM jsonb_array_elements(v_before.breaks) AS item(break_item)
+    WHERE item.break_item->>'endedAt' IS NULL OR item.break_item->>'endedAt' = 'null'
   ) THEN
     RAISE EXCEPTION 'Close the active break before closing this attendance record.';
   END IF;
