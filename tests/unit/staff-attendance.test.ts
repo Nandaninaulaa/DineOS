@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateWorkedMinutes, updateBreakIntervals } from '../../src/services/attendance/logic';
+import { calculateWorkedMinutes, updateBreakIntervals, canAccessAttendance, canClockOut, canReviewAttendance, validateCorrectionTimes, restaurantDateKey } from '../../src/services/attendance/logic';
 
 describe('staff attendance rules', () => {
   it('rejects duplicate active breaks and ending a missing break', () => {
@@ -39,5 +39,33 @@ describe('staff attendance rules', () => {
       '2026-12-24T11:00:00.000Z',
       [],
     )).toBe(0);
+  });
+});
+
+describe('attendance permissions, corrections and timezone boundaries', () => {
+  const record = { restaurant_id: 'restaurant-a', member_id: 'member-a' };
+
+  it('limits staff to their own tenant record while managers can review their restaurant', () => {
+    expect(canAccessAttendance('WAITER', 'restaurant-a', 'member-a', record)).toBe(true);
+    expect(canAccessAttendance('WAITER', 'restaurant-a', 'member-b', record)).toBe(false);
+    expect(canAccessAttendance('MANAGER', 'restaurant-a', 'member-b', record)).toBe(true);
+    expect(canAccessAttendance('OWNER', 'restaurant-b', 'member-a', record)).toBe(false);
+    expect(canReviewAttendance('KITCHEN')).toBe(false);
+  });
+
+  it('blocks clock-out while a break remains open', () => {
+    expect(canClockOut([{ startedAt: '2026-12-24T10:00:00Z', endedAt: null }])).toBe(false);
+    expect(canClockOut([{ startedAt: '2026-12-24T10:00:00Z', endedAt: '2026-12-24T10:15:00Z' }])).toBe(true);
+  });
+
+  it('validates correction timestamps and prevents negative work intervals', () => {
+    expect(validateCorrectionTimes('2026-12-24T09:00:00Z', '2026-12-24T17:00:00Z')).toBe(true);
+    expect(validateCorrectionTimes('2026-12-24T17:00:00Z', '2026-12-24T09:00:00Z')).toBe(false);
+    expect(validateCorrectionTimes('invalid', null)).toBe(false);
+  });
+
+  it('groups timestamps by the configured restaurant timezone across UTC midnight', () => {
+    expect(restaurantDateKey('2026-12-24T20:00:00.000Z', 'Asia/Kolkata')).toBe('2026-12-25');
+    expect(restaurantDateKey('2026-12-24T20:00:00.000Z', 'America/Los_Angeles')).toBe('2026-12-24');
   });
 });
