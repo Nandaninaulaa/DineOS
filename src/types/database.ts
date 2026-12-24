@@ -748,7 +748,7 @@ export interface OrderModel {
   paymentStatus: PaymentStatus;
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
-  pricingSnapshot: Record<string, unknown>;
+  pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;
