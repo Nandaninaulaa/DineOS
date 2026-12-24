@@ -434,8 +434,8 @@ export async function listInventoryWastageReport(
       actor: row.performed_by ? (actorNames.get(row.performed_by) ?? row.performed_by) : null,
       createdAt: row.created_at,
       costPerUnitPaise:
-        (row.cost_per_unit_paise_snapshot ?? ingredient?.costPerUnitPaise ?? 0) > 0
-          ? (row.cost_per_unit_paise_snapshot ?? ingredient?.costPerUnitPaise ?? 0)
+        (row.cost_per_unit_paise_snapshot ?? 0) > 0
+          ? (row.cost_per_unit_paise_snapshot ?? 0)
           : null,
     };
   });

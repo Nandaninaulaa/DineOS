@@ -164,6 +164,8 @@ beforeEach(() => {
       id: 'mv-3',
       movement_type: 'WASTAGE',
       wastage_reason: 'SPOILAGE',
+      cost_per_unit_paise_snapshot: 32000,
+      unit_snapshot: 'kg',
       quantity_delta: '-1.500',
       balance_after: '6.500',
       notes: 'Spoiled, "quoted"\nsecond line',
@@ -310,6 +312,25 @@ describe('listInventoryWastageReport tenant and date scoping', () => {
       notes: 'Spoiled, "quoted"\nsecond line',
     });
     expect(report.events.some((row) => row.id === 'mv-2')).toBe(false);
+  });
+
+  it('uses only historical cost snapshots even after ingredient cost changes', async () => {
+    tables.ingredients[0].cost_per_unit_paise = 99000;
+    const original = tables.stock_movements.find(row => row.id === 'mv-3')!;
+    tables.stock_movements.push(
+      { ...original, id: 'unknown-cost', cost_per_unit_paise_snapshot: null },
+      { ...original, id: 'zero-cost', cost_per_unit_paise_snapshot: 0 },
+    );
+    const report = await listInventoryWastageReport('rest-1');
+    expect(report.events.find(row => row.id === 'mv-3')?.costPerUnitPaise).toBe(32000);
+    expect(report.events.find(row => row.id === 'unknown-cost')?.costPerUnitPaise).toBeNull();
+    expect(report.events.find(row => row.id === 'zero-cost')?.costPerUnitPaise).toBeNull();
+    expect(report.totals.estimatedCostPaise).toBe(48000);
+    expect(report.totals.costedEvents).toBe(1);
+    original.cost_per_unit_paise_snapshot = null;
+    const unknown = await listInventoryWastageReport('rest-1');
+    expect(unknown.totals.estimatedCostPaise).toBeNull();
+    expect(unknown.totals.costedEvents).toBe(0);
   });
 
   it('rejects invalid report date ranges', async () => {
