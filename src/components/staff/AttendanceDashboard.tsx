@@ -55,8 +55,11 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
   }, []);
 
   useEffect(() => {
-    refresh().catch((error) => toast({ title: error.message, kind: 'error' }))
-      .finally(() => setLoading(false));
+    const timer = window.setTimeout(() => {
+      refresh().catch((error) => toast({ title: error.message, kind: 'error' }))
+        .finally(() => setLoading(false));
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [refresh, toast]);
 
   const ownActive = records.find((record) => record.clockOutAt === null);
