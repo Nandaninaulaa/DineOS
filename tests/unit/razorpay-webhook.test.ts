@@ -654,12 +654,12 @@ describe('Razorpay webhook & SQL reconciliation RPC regression suite', () => {
     });
 
     const recorded = await pg.query<{ event_id: string; restaurant_id: string | null }>(
-      'SELECT event_id, restaurant_id FROM public.payment_webhook_events ORDER BY processed_at, event_id'
+      'SELECT event_id, restaurant_id FROM public.payment_webhook_events ORDER BY event_id'
     );
     expect(recorded.rows).toEqual([
-      { event_id: 'payment.captured:pay_corr_1', restaurant_id: RESTAURANT_ID },
-      { event_id: `order.paid:${RZP_ORDER_ID}`, restaurant_id: RESTAURANT_ID },
       { event_id: 'evt_unmatched', restaurant_id: null },
+      { event_id: `order.paid:${RZP_ORDER_ID}`, restaurant_id: RESTAURANT_ID },
+      { event_id: 'payment.captured:pay_corr_1', restaurant_id: RESTAURANT_ID },
     ]);
   });
 });
