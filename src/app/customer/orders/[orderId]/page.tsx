@@ -173,28 +173,11 @@ if (sequence === requestSequence.current) {
 
   const currentStepIdx = ORDER_STATUS_STEPS.indexOf(order.status);
   const estimate = order.preparationEstimate
-const estimatedPreparation =
-  order.preparationEstimate
     ? estimateOrderPreparation({
         status: order.status,
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
         history: order.history,
-        itemPrepMinutes: [
-          order.preparationEstimate.estimatedPrepMinutes,
-        ],
-        asOfMs: clockMs,
-        observedAt: lastRefreshedAt,
-      })
-    : null;
-
-const estimate = order.preparationEstimate;
-    ? estimateOrderPreparation({
-        status: order.status,
-        createdAt: order.createdAt,
-        updatedAt: order.updatedAt,
-        history: order.history,
-        // Use the server's validated prep duration, never raw unrelated menu data.
         itemPrepMinutes: [order.preparationEstimate.estimatedPrepMinutes],
         asOfMs: clockMs,
         observedAt: lastRefreshedAt,
@@ -232,8 +215,7 @@ const estimate = order.preparationEstimate;
         </div>
       </div>
 
-      {/* Estimates are advisory and deliberately disappear when stale or delayed. */}
-      {estimate && (
+{estimate && (
         <Card className="space-y-2 p-4" >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#171717]">Estimated preparation & waiting time</h2>
