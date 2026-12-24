@@ -61,6 +61,30 @@ export const restaurantSettingsSchema = z.object({
     cgstPercent: z.coerce.number().min(0).max(25).optional(),
     sgstPercent: z.coerce.number().min(0).max(25).optional(),
     pricesIncludeTax: z.boolean().optional(),
+    serviceChargeApplyAfterDiscount: z.boolean().optional(),
+    discountRules: z.array(z.object({
+      id: z.string().trim().min(1).max(80),
+      label: z.string().trim().min(1).max(80),
+      enabled: z.boolean(),
+      type: z.enum(['PERCENTAGE', 'FIXED']),
+      value: z.coerce.number().positive().max(100000000),
+      priority: z.coerce.number().int().min(0).max(10000),
+      startsAt: z.string().datetime().nullable().optional(),
+      endsAt: z.string().datetime().nullable().optional(),
+      minimumSubtotalPaise: z.coerce.number().int().nonnegative().optional(),
+      menuItemIds: z.array(z.string().uuid()).max(100).optional(),
+      categoryIds: z.array(z.string().uuid()).max(100).optional(),
+      requiresCustomer: z.boolean().optional(),
+    }).refine(rule => rule.type !== 'PERCENTAGE' || rule.value <= 100, {
+      message: 'Percentage discounts cannot exceed 100%',
+      path: ['value'],
+    }).refine(rule => rule.type !== 'FIXED' || Number.isInteger(rule.value), {
+      message: 'Fixed discounts must be whole paise',
+      path: ['value'],
+    }).refine(rule => !rule.startsAt || !rule.endsAt || new Date(rule.endsAt) > new Date(rule.startsAt), {
+      message: 'Discount end time must be after its start time',
+      path: ['endsAt'],
+    })).max(20).optional(),
   }),
   paymentConfig: z.object({
     allowCash: z.boolean(),
@@ -77,6 +101,34 @@ export const restaurantSettingsSchema = z.object({
     autoOutOfStockOnZeroInventory: z.boolean(),
     overdueThresholdMinutes: z.coerce.number().int().min(3).max(120),
   }),
+});
+
+export const pricingRulesUpdateSchema = z.object({
+  serviceChargePercent: z.coerce.number().min(0).max(30),
+  serviceChargeApplyAfterDiscount: z.boolean(),
+  discountRules: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(80),
+    enabled: z.boolean(),
+    type: z.enum(['PERCENTAGE', 'FIXED']),
+    value: z.coerce.number().positive().max(100000000),
+    priority: z.coerce.number().int().min(0).max(10000),
+    startsAt: z.string().datetime().nullable().optional(),
+    endsAt: z.string().datetime().nullable().optional(),
+    minimumSubtotalPaise: z.coerce.number().int().nonnegative().optional(),
+    menuItemIds: z.array(z.string().uuid()).max(100).optional(),
+    categoryIds: z.array(z.string().uuid()).max(100).optional(),
+    requiresCustomer: z.boolean().optional(),
+  }).refine(rule => rule.type !== 'PERCENTAGE' || rule.value <= 100, {
+    message: 'Percentage discounts cannot exceed 100%',
+    path: ['value'],
+  }).refine(rule => rule.type !== 'FIXED' || Number.isInteger(rule.value), {
+    message: 'Fixed discounts must be whole paise',
+    path: ['value'],
+  }).refine(rule => !rule.startsAt || !rule.endsAt || new Date(rule.endsAt) > new Date(rule.startsAt), {
+    message: 'Discount end time must be after its start time',
+    path: ['endsAt'],
+  })).max(20),
 });
 
 export const staffInviteSchema = z
