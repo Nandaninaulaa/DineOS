@@ -55,6 +55,7 @@ CREATE POLICY "attendance_audit_manager_read" ON public.staff_attendance_audit
 -- Mutations are performed only by the server-side service-role API after resolving
 -- the authenticated restaurant membership and checking the actor's role.
 REVOKE ALL ON public.staff_attendance, public.staff_attendance_audit FROM anon, authenticated;
+GRANT SELECT ON public.staff_attendance, public.staff_attendance_audit TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.staff_attendance TO service_role;
 GRANT SELECT, INSERT ON public.staff_attendance_audit TO service_role;
 
