@@ -23,7 +23,6 @@ import {
 import { createOrTouchAlert, listFloorAlerts, listKitchenStockAlerts } from '@/services/alerts';
 import {
   buildAlertDedupeKey,
-  calculateOrderPricing,
   canTransitionOrderStatus,
   KITCHEN_ACTIVE_STATUSES,
   KITCHEN_HISTORY_STATUSES,
@@ -33,6 +32,7 @@ import {
   type PaymentStatus,
 } from '@/services/orders/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
+import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
@@ -194,6 +194,7 @@ export async function placeCustomerOrder(
 
     return {
       menuItemId: dish.id,
+      categoryId: dish.categoryId,
       itemNameSnapshot: dish.name,
       quantity: reqItem.quantity,
       basePricePaise: dish.pricePaise,
@@ -204,7 +205,11 @@ export async function placeCustomerOrder(
     };
   });
 
-  const pricing = calculateOrderPricing(preparedLines, restaurant.taxConfig, 0);
+  const pricing = calculateConfigurableOrderPricing({
+    lines: preparedLines,
+    taxConfig: restaurant.taxConfig,
+    customerId: dining.customerId,
+  });
   const initialStatus: OrderStatus = restaurant.orderingPreferences.autoAcceptOrders
     ? 'ACCEPTED'
     : 'PLACED';
@@ -219,7 +224,7 @@ export async function placeCustomerOrder(
       threshold: number;
     }>;
   }>(
-    await db.rpc('rpc_place_customer_order', {
+    await db.rpc('rpc_place_customer_order_with_pricing_snapshot', {
       p_restaurant_id: restaurant.id,
       p_table_id: table.id,
       p_table_session_id: sessionRow.id,
@@ -233,6 +238,7 @@ export async function placeCustomerOrder(
       p_total_amount_paise: pricing.totalAmountPaise,
       p_payment_method: input.paymentMethod,
       p_special_instructions: input.specialInstructions || null,
+      p_pricing_snapshot: pricing.pricingSnapshot,
       p_items: preparedLines.map((line) => ({
         menuItemId: line.menuItemId,
         itemNameSnapshot: line.itemNameSnapshot,
