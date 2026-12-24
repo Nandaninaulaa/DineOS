@@ -129,7 +129,10 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const billReq = ctx?.openRequests?.find((r) => r.type === 'BILL_REQUEST');
 
   return (
-    <div className="min-h-dvh bg-[#f7f4ee] text-[#1f1b16] flex flex-col pb-20 sm:pb-8">
+    <div className="customer-a11y min-h-dvh bg-[#f7f4ee] text-[#1f1b16] flex flex-col pb-20 sm:pb-8">
+      <a href="#customer-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-[#171717] focus:shadow-xl">
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-b border-[#1f1b16]/10 bg-[#fdfbf7]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
@@ -164,6 +167,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? 'page' : undefined}
                   className={cn(
                     'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors',
                     active
@@ -194,6 +198,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 variant="outline"
                 size="sm"
                 loading={sendingType === 'CALL_WAITER'}
+                aria-label={waiterReq ? waiterReq.status === 'ACKNOWLEDGED' ? 'Waiter is coming' : 'Waiter has been paged' : 'Call waiter'}
                 onClick={() => handleQuickRequest('CALL_WAITER')}
                 className="min-h-10 sm:min-h-8"
               >
@@ -230,7 +235,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">{children}</main>
+      <main id="customer-main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">{children}</main>
 
       <nav
         aria-label="Mobile dining navigation"
@@ -246,6 +251,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? 'page' : undefined}
                 className={cn(
                   'relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
                   active ? 'text-[#c2410c]' : 'text-[#5e554a]'
