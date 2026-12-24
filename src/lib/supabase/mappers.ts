@@ -214,6 +214,7 @@ export function mapMenuItem(row: DbMenuItemRow): MenuItemModel {
     imageUrl: row.image_url,
     dietaryType: row.dietary_type,
     prepTimeMinutes: Number(row.prep_time_minutes ?? 15),
+    availabilityWindows: row.availability_windows ?? null,
     isAvailable: row.is_available,
     isPopular: row.is_popular,
     isRecommended: row.is_recommended,
