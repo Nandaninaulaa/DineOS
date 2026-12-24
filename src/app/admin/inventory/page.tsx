@@ -713,7 +713,7 @@ export default function AdminInventoryPage() {
                       return {
                         ...entry,
                         quantityUnit: nextUnit,
-                        quantityRequired: equivalent === null ? entry.quantityRequired : String(Number(equivalent.toFixed(3))),
+                        quantityRequired: equivalent === null ? entry.quantityRequired : String(Number(equivalent.toFixed(6))),
                       };
                     }));
                   }}
