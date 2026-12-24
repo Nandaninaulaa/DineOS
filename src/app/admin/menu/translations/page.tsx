@@ -46,7 +46,10 @@ export default function AdminMenuTranslationsPage() {
     }
   }, [toast]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    const timer = setTimeout(() => { void reload(); }, 0);
+    return () => clearTimeout(timer);
+  }, [reload]);
 
   const save = async (row: TranslationRow) => {
     setBusyId(row.id);
