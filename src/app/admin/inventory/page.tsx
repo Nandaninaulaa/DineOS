@@ -190,14 +190,14 @@ export default function AdminInventoryPage() {
         existing.ingredients.map((ri) => ({
           ingredientId: ri.ingredientId,
           quantityRequired: ri.quantityRequired,
-          quantityUnit: ri.unit,
+          quantityUnit: ri.unit.trim().toLowerCase(),
         }))
       );
     } else {
       setRecipeDishId(menuItems[0]?.id || '');
       setRecipeInstructions('');
       setRecipeLines(
-        ingredients[0] ? [{ ingredientId: ingredients[0].id, quantityRequired: '0.200', quantityUnit: ingredients[0].unit }] : []
+        ingredients[0] ? [{ ingredientId: ingredients[0].id, quantityRequired: '0.200', quantityUnit: ingredients[0].unit.trim().toLowerCase() }] : []
       );
     }
     setRecipeOpen(true);
@@ -653,7 +653,7 @@ export default function AdminInventoryPage() {
                   ingredients[0] &&
                   setRecipeLines((prev) => [
                     ...prev,
-                    { ingredientId: ingredients[0].id, quantityRequired: '0.100', quantityUnit: ingredients[0].unit },
+                    { ingredientId: ingredients[0].id, quantityRequired: '0.100', quantityUnit: ingredients[0].unit.trim().toLowerCase() },
                   ])
                 }
               >
@@ -673,7 +673,7 @@ export default function AdminInventoryPage() {
                       prev.map((l, i) => (i === idx ? {
                         ...l,
                         ingredientId: e.target.value,
-                        quantityUnit: ingredients.find((ing) => ing.id === e.target.value)?.unit ?? l.quantityUnit,
+                        quantityUnit: ingredients.find((ing) => ing.id === e.target.value)?.unit.trim().toLowerCase() ?? l.quantityUnit,
                         quantityRequired: '0.100',
                       } : l))
                     )
