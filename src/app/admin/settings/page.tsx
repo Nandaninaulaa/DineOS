@@ -216,7 +216,7 @@ export default function AdminSettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="Legal entity name"
-              disabled={!canManagePricing}
+              disabled={!canEdit}
               value={form.taxConfig.legalName || ''}
               onChange={(e) =>
                 setForm({ ...form, taxConfig: { ...form.taxConfig, legalName: e.target.value } })
@@ -225,7 +225,7 @@ export default function AdminSettingsPage() {
             />
             <Input
               label="GSTIN"
-              disabled={!canManagePricing}
+              disabled={!canEdit}
               value={form.taxConfig.gstin || ''}
               onChange={(e) =>
                 setForm({ ...form, taxConfig: { ...form.taxConfig, gstin: e.target.value.toUpperCase() } })
@@ -238,7 +238,7 @@ export default function AdminSettingsPage() {
               label="Tax rate (%)"
               type="number"
               step="0.5"
-              disabled={!canManagePricing}
+              disabled={!canEdit}
               value={form.taxConfig.taxRatePercent}
               onChange={(e) =>
                 setForm({
