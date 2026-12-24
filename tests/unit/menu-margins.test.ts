@@ -38,6 +38,8 @@ describe('menu-item ingredient margin calculations', () => {
     expect(compatibleCostUnits('l')).toEqual(['l', 'ml']);
     expect(compatibleCostUnits('pcs')).toEqual(['pcs']);
     expect(compatibleCostUnits('bunch')).toEqual(['bunch']);
+    expect(compatibleCostUnits('BUNCH')).toEqual(['bunch']);
+    expect(convertQuantity(150, 'G', 'KG')).toBeCloseTo(0.15);
   });
 
   it('normalizes input before the stock deduction RPC and checks tenant access', () => {
