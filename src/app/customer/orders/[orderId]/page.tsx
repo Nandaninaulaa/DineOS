@@ -270,7 +270,7 @@ if (sequence === requestSequence.current) {
       <div className="space-y-1" role="status" aria-live="polite">
         <p className="text-2xl font-semibold tabular-nums text-[#171717]">
           {t('orders.minutesRemaining', {
-            minutes: estimate.remainingMinutes,
+            minutes: estimate.remainingMinutes ?? estimate.estimatedPrepMinutes ?? 15,
           })}
         </p>
         <p className="text-xs text-[#525252]">
@@ -278,7 +278,7 @@ if (sequence === requestSequence.current) {
             ? t('orders.waitingKitchen')
             : t('orders.kitchenPreparing')}{' '}
           {t('orders.basedOnPrepEstimate', {
-            minutes: estimate.estimatedPrepMinutes,
+            minutes: estimate.estimatedPrepMinutes ?? 15,
           })}
         </p>
       </div>
