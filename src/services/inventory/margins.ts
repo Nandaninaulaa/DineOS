@@ -22,6 +22,54 @@ export function convertQuantity(quantity: number, fromUnit: string, toUnit: stri
   return (quantity * from.base) / to.base;
 }
 
+/** Recipe stock deductions expect quantities in the ingredient's inventory unit.
+ * Convert user-entered values at the API boundary, never only in the report.
+ * NUMERIC(12,3) is the existing recipe_ingredients storage precision.
+ */
+export interface RecipeUnitInput {
+  ingredientId: string;
+  quantityRequired: number;
+  quantityUnit?: string | null;
+}
+
+export function compatibleCostUnits(unit: string): string[] {
+  const key = unit.trim().toLowerCase() as CostUnit;
+  const definition = UNIT_SCALE[key];
+  if (!definition) return [unit];
+  return (Object.keys(UNIT_SCALE) as CostUnit[])
+    .filter((other) => UNIT_SCALE[other].family === definition.family);
+}
+
+export function normalizeRecipeQuantities(
+  restaurantId: string,
+  lines: RecipeUnitInput[],
+  ingredientRows: MarginIngredient[]
+): Array<{ ingredientId: string; quantityRequired: number }> {
+  const ingredients = new Map(
+    ingredientRows.filter((ing) => ing.restaurantId === restaurantId).map((ing) => [ing.id, ing])
+  );
+  const seen = new Set<string>();
+  return lines.map((line) => {
+    if (seen.has(line.ingredientId)) throw new RangeError('Ingredient cannot appear twice in a recipe');
+    seen.add(line.ingredientId);
+    const ing = ingredients.get(line.ingredientId);
+    if (!ing || !ing.isActive) throw new RangeError('Recipe ingredient is missing or inactive');
+    if (!Number.isFinite(line.quantityRequired) || line.quantityRequired <= 0) {
+      throw new RangeError(`Invalid quantity for ${ing.name}`);
+    }
+    const fromUnit = line.quantityUnit?.trim() || ing.unit;
+    const converted = fromUnit.toLowerCase() === ing.unit.trim().toLowerCase()
+      ? line.quantityRequired
+      : convertQuantity(line.quantityRequired, fromUnit, ing.unit);
+    if (converted === null) throw new RangeError(`Incompatible recipe units: ${fromUnit} and ${ing.unit}`);
+    const rounded = Math.round(converted * 1000) / 1000;
+    if (!Number.isFinite(rounded) || rounded <= 0 || rounded >= 1_000_000_000) {
+      throw new RangeError(`Quantity for ${ing.name} exceeds recipe precision or range`);
+    }
+    return { ingredientId: ing.id, quantityRequired: rounded };
+  });
+}
+
 export interface MarginIngredient {
   id: string;
   restaurantId: string;
