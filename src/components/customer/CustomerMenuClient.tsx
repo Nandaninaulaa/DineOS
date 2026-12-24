@@ -604,14 +604,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
               const isVariant = options[0]?.optionType === 'VARIANT';
               return (
                 <fieldset key={groupName} className="min-w-0 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <legend className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
-                      {groupName}
-                    </legend>
-                    <Badge tone={isRequired ? 'accent' : 'neutral'}>
-                      {isRequired ? 'Required' : 'Optional'}
-                    </Badge>
-                  </div>
+                  <legend className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
+                    {groupName} — {isRequired ? 'Required' : 'Optional'}
+                  </legend>
                   <div className="space-y-1.5">
                     {options.map((opt) => {
                       const selected = selectedCustomIds.includes(opt.id);
