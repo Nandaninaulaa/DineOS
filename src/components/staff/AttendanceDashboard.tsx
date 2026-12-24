@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, Spinner } from '@/components/ui/primitives';
-import { calculateDailyWorkedMinutes, calculateWorkedMinutes } from '@/services/attendance/logic';
+import { calculateDailyWorkedMinutes, calculateWorkedMinutes, restaurantDateKey } from '@/services/attendance/logic';
 
 type BreakInterval = { startedAt: string; endedAt: string | null };
 type AttendanceRecord = {
