@@ -5,6 +5,7 @@ import {
 } from '@/lib/auth/session';
 import { getClientIp, jsonError } from '@/lib/http/responses';
 import { listCustomerOrders, placeCustomerOrder } from '@/services/orders';
+import { ORDER_IDEMPOTENCY_HEADER } from '@/services/orders/logic';
 import { getValidatedDiningContext } from '@/services/tables';
 
 export async function GET() {
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const order = await placeCustomerOrder(
+    const result = await placeCustomerOrder(
       {
         restaurantId: dining.restaurant.id,
         tableId: dining.table.id,
@@ -55,10 +56,18 @@ export async function POST(request: Request) {
         guestSessionId: user ? null : dining.guestSessionId,
       },
       body,
-      getClientIp(request)
+      getClientIp(request),
+      request.headers.get(ORDER_IDEMPOTENCY_HEADER)
     );
 
-    return NextResponse.json({ order }, { status: 201 });
+    return NextResponse.json(
+      {
+        order: result.order,
+        idempotentReplay: result.idempotentReplay,
+        idempotencyKey: result.idempotencyKey,
+      },
+      { status: result.idempotentReplay ? 200 : 201 }
+    );
   } catch (err) {
     return jsonError(err);
   }
