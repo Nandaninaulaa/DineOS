@@ -179,7 +179,7 @@ export async function listInventoryOverview(restaurantId: string) {
           id: mv.id,
           ingredientId: mv.ingredientId,
           ingredientName: ing?.name ?? 'Ingredient',
-          unit: ing?.unit ?? '',
+          unit: mvRow.unit_snapshot ?? ing?.unit ?? '',
           movementType: mv.movementType,
           wastageReason: mvRow.wastage_reason ?? null,
           quantityDelta: mv.quantityDelta,
@@ -427,14 +427,16 @@ export async function listInventoryWastageReport(
       id: row.id,
       ingredientId: row.ingredient_id,
       ingredientName: ingredient?.name ?? 'Ingredient',
-      unit: ingredient?.unit ?? '',
+      unit: row.unit_snapshot ?? ingredient?.unit ?? '',
       reason,
       quantity: Math.abs(Number(row.quantity_delta)),
       notes: row.notes,
       actor: row.performed_by ? (actorNames.get(row.performed_by) ?? row.performed_by) : null,
       createdAt: row.created_at,
       costPerUnitPaise:
-        ingredient && ingredient.costPerUnitPaise > 0 ? ingredient.costPerUnitPaise : null,
+        (row.cost_per_unit_paise_snapshot ?? ingredient?.costPerUnitPaise ?? 0) > 0
+          ? (row.cost_per_unit_paise_snapshot ?? ingredient?.costPerUnitPaise ?? 0)
+          : null,
     };
   });
 
@@ -581,7 +583,7 @@ export async function exportInventoryCsv(
       timestamp: mv.createdAt,
       ingredient: ing?.name ?? 'Ingredient',
       sku: ing?.sku ?? null,
-      unit: ing?.unit ?? '',
+      unit: row.unit_snapshot ?? ing?.unit ?? '',
       supplier: ing?.supplier ?? null,
       movementType: mv.movementType,
       quantityDelta: Number(mv.quantityDelta),
