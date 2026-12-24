@@ -3,7 +3,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_LANGUAGE_CONFIG,
-  localeStorageKey,
+  readPersistedLocale,
+  savePersistedLocale,
   normalizeLanguageConfig,
   resolveLocale,
   type LanguageConfig,
@@ -30,18 +31,16 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     const next = normalizeLanguageConfig(rawConfig);
     setRestaurantId(id);
     setConfig(next);
-    let preferred: string | null = null;
-    if (id && typeof window !== 'undefined') {
-      try { preferred = window.localStorage.getItem(localeStorageKey(id)); } catch { /* storage disabled */ }
-    }
-    setCurrentLocale(resolveLocale(preferred, next));
+    setCurrentLocale(id && typeof window !== 'undefined'
+      ? readPersistedLocale(id, next, window.localStorage)
+      : next.defaultLocale);
   }, []);
 
   const setLocale = useCallback((preferred: Locale) => {
     const next = resolveLocale(preferred, config);
     setCurrentLocale(next);
     if (restaurantId && typeof window !== 'undefined') {
-      try { window.localStorage.setItem(localeStorageKey(restaurantId), next); } catch { /* storage disabled */ }
+      savePersistedLocale(restaurantId, next, window.localStorage);
     }
   }, [config, restaurantId]);
 
