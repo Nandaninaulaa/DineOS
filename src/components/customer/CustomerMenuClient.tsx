@@ -275,8 +275,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   if (error || !data) {
     return (
       <EmptyState
-        title="Menu unavailable"
-        subtitle={error || 'Scan your table QR code to open the live dining menu.'}
+        title={t('menu.unavailable')}
+        subtitle={error || t('menu.scanCode')}
         action={
           <Link
             href="/customer"
