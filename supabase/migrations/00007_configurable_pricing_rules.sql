@@ -69,3 +69,23 @@ GRANT EXECUTE ON FUNCTION public.rpc_place_customer_order_with_pricing_snapshot(
   UUID, UUID, UUID, UUID, TEXT, order_status, INT, INT, INT, INT, INT,
   payment_method, TEXT, JSONB, JSONB
 ) TO service_role;
+
+-- Once a non-empty pricing snapshot is attached, later order updates cannot rewrite it.
+CREATE OR REPLACE FUNCTION public.prevent_order_pricing_snapshot_rewrite()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF OLD.pricing_snapshot <> '{}'::jsonb
+     AND NEW.pricing_snapshot IS DISTINCT FROM OLD.pricing_snapshot THEN
+    RAISE EXCEPTION 'Order pricing snapshots are immutable.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prevent_order_pricing_snapshot_rewrite ON public.orders;
+CREATE TRIGGER trg_prevent_order_pricing_snapshot_rewrite
+BEFORE UPDATE OF pricing_snapshot ON public.orders
+FOR EACH ROW EXECUTE FUNCTION public.prevent_order_pricing_snapshot_rewrite();
