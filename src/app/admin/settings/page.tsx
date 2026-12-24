@@ -26,6 +26,8 @@ interface RestaurantSettingsPayload {
     cgstPercent?: number;
     sgstPercent?: number;
     pricesIncludeTax?: boolean;
+    serviceChargeApplyAfterDiscount?: boolean;
+    discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; minimumSubtotalPaise?: number; startsAt?: string | null; endsAt?: string | null; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
   };
   paymentConfig: {
     allowCash: boolean;
@@ -49,6 +51,8 @@ export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [canManagePricing, setCanManagePricing] = useState(false);
+  const [savingPricing, setSavingPricing] = useState(false);
   const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [form, setForm] = useState<RestaurantSettingsPayload | null>(null);
   const [razorpaySecretInput, setRazorpaySecretInput] = useState('');
@@ -60,6 +64,7 @@ export default function AdminSettingsPage() {
         if (json.restaurant) {
           setForm(json.restaurant);
           setCanEdit(Boolean(json.canEditCoreSettings));
+          setCanManagePricing(Boolean(json.canManagePricing));
           setSmtpConfigured(Boolean(json.smtpConfigured));
         }
       })
@@ -111,6 +116,33 @@ export default function AdminSettingsPage() {
       toast({ title: 'Network error saving settings', kind: 'error' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSavePricing = async () => {
+    if (!canManagePricing) return;
+    setSavingPricing(true);
+    try {
+      const res = await fetch('/api/admin/pricing-rules', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceChargePercent: form.taxConfig.serviceChargePercent,
+          serviceChargeApplyAfterDiscount: form.taxConfig.serviceChargeApplyAfterDiscount ?? true,
+          discountRules: form.taxConfig.discountRules ?? [],
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: json.error || 'Failed to save pricing rules', kind: 'error' });
+        return;
+      }
+      setForm({ ...form, taxConfig: { ...form.taxConfig, ...json.taxConfig } });
+      toast({ title: 'Pricing rules saved', kind: 'success' });
+    } catch {
+      toast({ title: 'Network error saving pricing rules', kind: 'error' });
+    } finally {
+      setSavingPricing(false);
     }
   };
 
@@ -267,7 +299,7 @@ export default function AdminSettingsPage() {
               label="Service charge (%)"
               type="number"
               step="0.5"
-              disabled={!canEdit}
+              disabled={!canManagePricing}
               value={form.taxConfig.serviceChargePercent}
               onChange={(e) =>
                 setForm({
@@ -277,6 +309,63 @@ export default function AdminSettingsPage() {
               }
             />
           </div>
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-[#171717]/10 px-3.5 py-3 text-sm">
+            <span>Calculate service charge after discounts</span>
+            <input type="checkbox" disabled={!canManagePricing}
+              checked={form.taxConfig.serviceChargeApplyAfterDiscount ?? true}
+              onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, serviceChargeApplyAfterDiscount: e.target.checked } })}
+              className="h-4 w-4 accent-[#c2410c]" />
+          </label>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-medium text-[#171717]">Discount rules</h3>
+                <p className="text-xs text-[#737373]">Only the highest-priority eligible rule is applied. Amounts are rounded to the nearest paise.</p>
+              </div>
+              {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setForm({
+                ...form,
+                taxConfig: { ...form.taxConfig, discountRules: [...(form.taxConfig.discountRules ?? []), {
+                  id: crypto.randomUUID(), label: 'New discount', enabled: false, type: 'PERCENTAGE', value: 10, priority: 100,
+                }] },
+              })}>Add rule</Button>}
+            </div>
+            {(form.taxConfig.discountRules ?? []).map((rule, index) => (
+              <div key={rule.id} className="grid gap-3 rounded-lg border border-[#171717]/10 p-3 sm:grid-cols-2">
+                <Input label="Rule label" disabled={!canManagePricing} value={rule.label}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, label: e.target.value } : item) } })} />
+                <Select label="Discount type" disabled={!canManagePricing} value={rule.type}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, type: e.target.value as 'PERCENTAGE' | 'FIXED' } : item) } })}>
+                  <option value="PERCENTAGE">Percentage</option><option value="FIXED">Fixed (paise)</option>
+                </Select>
+                <Input label={rule.type === 'PERCENTAGE' ? 'Discount (%)' : 'Discount (paise)'} type="number" min="0" step="1" disabled={!canManagePricing} value={rule.value}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, value: Number(e.target.value) } : item) } })} />
+                <Input label="Priority (higher wins)" type="number" min="0" step="1" disabled={!canManagePricing} value={rule.priority}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, priority: Number(e.target.value) } : item) } })} />
+                <Input label="Minimum order value (paise)" type="number" min="0" step="1" disabled={!canManagePricing} value={rule.minimumSubtotalPaise ?? ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, minimumSubtotalPaise: e.target.value ? Number(e.target.value) : undefined } : item) } })} />
+                <Input label="Starts at (optional)" type="datetime-local" disabled={!canManagePricing} value={rule.startsAt ? new Date(rule.startsAt).toISOString().slice(0, 16) : ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, startsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
+                <Input label="Ends at (optional)" type="datetime-local" disabled={!canManagePricing} value={rule.endsAt ? new Date(rule.endsAt).toISOString().slice(0, 16) : ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, endsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
+                <Input label="Menu item IDs (comma-separated)" disabled={!canManagePricing} value={(rule.menuItemIds ?? []).join(',')}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, menuItemIds: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) } : item) } })} />
+                <Input label="Category IDs (comma-separated)" disabled={!canManagePricing} value={(rule.categoryIds ?? []).join(',')}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, categoryIds: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) } : item) } })} />
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canManagePricing} checked={Boolean(rule.requiresCustomer)}
+                    onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, requiresCustomer: e.target.checked } : item) } })} /> Signed-in customers only</label>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canManagePricing} checked={rule.enabled}
+                    onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, enabled: e.target.checked } : item) } })} /> Enabled</label>
+                  {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).filter((item) => item.id !== rule.id) } })}>Remove</Button>}
+                </div>
+              </div>
+            ))}
+          </div>
+          {canManagePricing && <div className="flex justify-end">
+            <Button type="button" loading={savingPricing} onClick={handleSavePricing}>Save pricing rules</Button>
+          </div>}
         </Card>
 
         <Card className="p-6 space-y-4">
