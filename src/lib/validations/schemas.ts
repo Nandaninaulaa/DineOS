@@ -233,6 +233,10 @@ export const adjustStockSchema = z.object({
   notes: z.string().trim().max(300).optional(),
 });
 
+export const marginTargetSchema = z.object({
+  targetCostPercent: z.number().finite().min(0).max(100),
+}).strict();
+
 export const upsertRecipeSchema = z.object({
   menuItemId: z.string().uuid('Valid menu item required'),
   instructions: z.string().trim().max(1000).optional().or(z.literal('')),
