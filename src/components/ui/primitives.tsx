@@ -39,6 +39,7 @@ export function Button({
   return (
     <button
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
         'inline-flex shrink-0 items-center justify-center gap-2 text-center leading-snug font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c2410c]/40 active:scale-[0.98] disabled:cursor-not-allowed',
         variants,
@@ -47,7 +48,7 @@ export function Button({
       )}
       {...props}
     >
-      {loading && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />}
+      {loading && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" strokeWidth={1.75} />}
       {children}
     </button>
   );
@@ -86,6 +87,10 @@ export function Input({
 }) {
   const generatedId = React.useId();
   const inputId = id || generatedId;
+  const errorId = `${inputId}-error`;
+  const hintId = `${inputId}-hint`;
+  const describedBy = [props['aria-describedby'], error ? errorId : hint ? hintId : null]
+    .filter(Boolean).join(' ') || undefined;
   return (
     <div className="space-y-1.5">
       {label && (
@@ -95,6 +100,8 @@ export function Input({
       )}
       <input
         id={inputId}
+        aria-invalid={Boolean(error) || undefined}
+        aria-describedby={describedBy}
         className={cn(
           'h-10 w-full rounded-lg border border-[#171717]/15 bg-white px-3 text-sm text-[#171717] placeholder:text-[#737373] transition-colors focus:border-[#c2410c] focus:outline-none focus:ring-2 focus:ring-[#c2410c]/15',
           error && 'border-[#dc2626]',
@@ -102,8 +109,8 @@ export function Input({
         )}
         {...props}
       />
-      {hint && !error && <p className="text-xs text-[#737373]">{hint}</p>}
-      {error && <p className="text-xs text-[#dc2626]">{error}</p>}
+      {hint && !error && <p id={hintId} className="text-xs text-[#525252]">{hint}</p>}
+      {error && <p id={errorId} className="text-xs text-[#b91c1c]">{error}</p>}
     </div>
   );
 }
@@ -121,6 +128,8 @@ export function Select({
 }) {
   const generatedId = React.useId();
   const selectId = id || generatedId;
+  const errorId = `${selectId}-error`;
+  const describedBy = [props['aria-describedby'], error ? errorId : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="space-y-1.5">
       {label && (
@@ -130,6 +139,8 @@ export function Select({
       )}
       <select
         id={selectId}
+        aria-invalid={Boolean(error) || undefined}
+        aria-describedby={describedBy}
         className={cn(
           'h-10 w-full rounded-lg border border-[#171717]/15 bg-white px-3 text-sm text-[#171717] transition-colors focus:border-[#c2410c] focus:outline-none focus:ring-2 focus:ring-[#c2410c]/15',
           error && 'border-[#dc2626]',
@@ -139,7 +150,7 @@ export function Select({
       >
         {children}
       </select>
-      {error && <p className="text-xs text-[#dc2626]">{error}</p>}
+      {error && <p id={errorId} className="text-xs text-[#b91c1c]">{error}</p>}
     </div>
   );
 }
@@ -178,8 +189,8 @@ export function Badge({
 export function Spinner({ label = 'Loading...' }: { label?: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-[#737373]">
-      <Loader2 className="h-6 w-6 animate-spin text-[#c2410c]" strokeWidth={1.75} />
-      <p className="text-sm">{label}</p>
+      <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-[#c2410c]" strokeWidth={1.75} />
+      <p className="text-sm" role="status">{label}</p>
     </div>
   );
 }
@@ -225,22 +236,26 @@ export function Modal({
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#171717]/10 bg-white p-6 shadow-xl focus:outline-none">
           <div className="flex items-start justify-between gap-4">
             <div>
-              {title && (
+              {title ? (
                 <Dialog.Title className="text-base font-semibold text-[#171717]">
                   {title}
                 </Dialog.Title>
+              ) : (
+                <Dialog.Title className="sr-only">Dialog</Dialog.Title>
               )}
-              {description && (
+              {description ? (
                 <Dialog.Description className="mt-1 text-xs text-[#737373]">
                   {description}
                 </Dialog.Description>
+              ) : (
+                <Dialog.Description className="sr-only">Choose an option or close this dialog.</Dialog.Description>
               )}
             </div>
             <Dialog.Close asChild>
               <button
                 type="button"
                 aria-label="Close dialog"
-                className="rounded-lg p-1.5 text-[#737373] hover:bg-[#f4f4f5] hover:text-[#171717]"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
