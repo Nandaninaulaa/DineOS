@@ -4,6 +4,8 @@ import {
   isLocale,
   localizedField,
   localeStorageKey,
+  readPersistedLocale,
+  savePersistedLocale,
   normalizeLanguageConfig,
   resolveLocale,
 } from '../../src/lib/i18n/locales';
@@ -38,6 +40,23 @@ describe('customer i18n and configuration', () => {
   it('uses a restaurant-specific storage key independent from the cart scope', () => {
     expect(localeStorageKey('restaurant-A')).not.toBe(localeStorageKey('restaurant-B'));
     expect(localeStorageKey('restaurant-A')).not.toContain('restroos_cart_');
+  });
+
+  it('saves and restores a per-restaurant preference without changing other storage entries', () => {
+    const data = new Map<string, string>([['restroos_cart_session', '[{"quantity":2}]']]);
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+    };
+    const config = normalizeLanguageConfig({ supportedLocales: ['en', 'hi'], defaultLocale: 'en' });
+    savePersistedLocale('restaurant-one', 'hi', storage);
+    expect(readPersistedLocale('restaurant-one', config, storage)).toBe('hi');
+    expect(readPersistedLocale('restaurant-two', config, storage)).toBe('en');
+    expect(data.get('restroos_cart_session')).toBe('[{"quantity":2}]');
+    data.set(localeStorageKey('restaurant-one'), 'fr');
+    expect(readPersistedLocale('restaurant-one', config, storage)).toBe('en');
+    expect(readPersistedLocale('restaurant-one', config, { getItem: () => { throw new Error('blocked'); } })).toBe('en');
+    expect(() => savePersistedLocale('restaurant-one', 'hi', { setItem: () => { throw new Error('blocked'); } })).not.toThrow();
   });
 
   it('renders localized interface text and stable placeholder interpolation', () => {
