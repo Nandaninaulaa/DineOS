@@ -173,22 +173,6 @@ if (sequence === requestSequence.current) {
 
   const currentStepIdx = ORDER_STATUS_STEPS.indexOf(order.status);
   const estimate = order.preparationEstimate
-const estimatedPreparation =
-  order.preparationEstimate
-    ? estimateOrderPreparation({
-        status: order.status,
-        createdAt: order.createdAt,
-        updatedAt: order.updatedAt,
-        history: order.history,
-        itemPrepMinutes: [
-          order.preparationEstimate.estimatedPrepMinutes,
-        ],
-        asOfMs: clockMs,
-        observedAt: lastRefreshedAt,
-      })
-    : null;
-
-const estimate = order.preparationEstimate;
     ? estimateOrderPreparation({
         status: order.status,
         createdAt: order.createdAt,
@@ -286,7 +270,7 @@ const estimate = order.preparationEstimate;
       <div className="space-y-1" role="status" aria-live="polite">
         <p className="text-2xl font-semibold tabular-nums text-[#171717]">
           {t('orders.minutesRemaining', {
-            minutes: estimate.remainingMinutes,
+            minutes: estimate.remainingMinutes ?? estimate.estimatedPrepMinutes ?? 15,
           })}
         </p>
         <p className="text-xs text-[#525252]">
@@ -294,7 +278,7 @@ const estimate = order.preparationEstimate;
             ? t('orders.waitingKitchen')
             : t('orders.kitchenPreparing')}{' '}
           {t('orders.basedOnPrepEstimate', {
-            minutes: estimate.estimatedPrepMinutes,
+            minutes: estimate.estimatedPrepMinutes ?? 15,
           })}
         </p>
       </div>
