@@ -285,6 +285,12 @@ export default function CustomerOrderDetailPage() {
               <span>Subtotal</span>
               <span className="font-mono tabular-nums">{formatINR(order.subtotalPaise)}</span>
             </div>
+            {order.discountAmountPaise > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Discount</span>
+                <span className="font-mono tabular-nums">−{formatINR(order.discountAmountPaise)}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>Tax</span>
               <span className="font-mono tabular-nums">{formatINR(order.taxAmountPaise)}</span>
