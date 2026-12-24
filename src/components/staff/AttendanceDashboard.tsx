@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, Spinner } from '@/components/ui/primitives';
-import { calculateWorkedMinutes } from '@/services/attendance/logic';
+import { calculateWorkedMinutes, restaurantDateKey } from '@/services/attendance/logic';
 
 type BreakInterval = { startedAt: string; endedAt: string | null };
 type AttendanceRecord = {
@@ -18,14 +18,6 @@ type AttendanceRecord = {
   staffRole: string;
   department: string | null;
 };
-
-function localDateKey(value: string, timezone: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date(value));
-  const part = (type: string) => parts.find((item) => item.type === type)?.value || '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
 
 function workedMinutes(record: AttendanceRecord) {
   return calculateWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks);
@@ -63,7 +55,7 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
 
   const ownActive = records.find((record) => record.clockOutAt === null);
   const visibleRecords = useMemo(() => records.filter((record) => {
-    const day = localDateKey(record.clockInAt, timezone);
+    const day = restaurantDateKey(record.clockInAt, timezone);
     return day >= fromDate && day <= toDate;
   }), [records, fromDate, toDate, timezone]);
 
@@ -71,7 +63,7 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
   const daily = useMemo(() => {
     const grouped = new Map<string, number>();
     visibleRecords.forEach((record) => {
-      const day = localDateKey(record.clockInAt, timezone);
+      const day = restaurantDateKey(record.clockInAt, timezone);
       grouped.set(day, (grouped.get(day) || 0) + workedMinutes(record));
     });
     return Array.from(grouped.entries()).sort(([a], [b]) => b.localeCompare(a));
