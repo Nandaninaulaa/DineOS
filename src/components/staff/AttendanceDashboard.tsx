@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, Spinner } from '@/components/ui/primitives';
+import { calculateWorkedMinutes } from '@/services/attendance/logic';
 
 type BreakInterval = { startedAt: string; endedAt: string | null };
 type AttendanceRecord = {
@@ -27,13 +28,7 @@ function localDateKey(value: string, timezone: string) {
 }
 
 function workedMinutes(record: AttendanceRecord) {
-  const start = Date.parse(record.clockInAt);
-  const end = record.clockOutAt ? Date.parse(record.clockOutAt) : Date.now();
-  const breaks = record.breaks.reduce((total, item) => {
-    const breakEnd = item.endedAt ? Date.parse(item.endedAt) : Date.now();
-    return total + Math.max(0, breakEnd - Date.parse(item.startedAt));
-  }, 0);
-  return Math.max(0, Math.floor((end - start - breaks) / 60000));
+  return calculateWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks);
 }
 
 function durationLabel(minutes: number) {
