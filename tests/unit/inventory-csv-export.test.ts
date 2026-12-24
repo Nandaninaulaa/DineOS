@@ -84,7 +84,7 @@ vi.mock('@/lib/db', () => {
 
 vi.mock('@/services/alerts', () => ({ createOrTouchAlert: vi.fn() }));
 
-import { exportInventoryCsv } from '@/services/inventory';
+import { exportInventoryCsv, listInventoryWastageReport } from '@/services/inventory';
 
 const ingredient = (over: Row): Row => ({
   id: 'ing-1',
@@ -155,6 +155,7 @@ beforeEach(() => {
     movement({
       id: 'mv-3',
       movement_type: 'WASTAGE',
+      wastage_reason: 'SPOILAGE',
       quantity_delta: '-1.500',
       balance_after: '6.500',
       notes: 'Spoiled, "quoted"\nsecond line',
@@ -214,6 +215,40 @@ describe('exportInventoryCsv tenant scoping', () => {
     await expect(
       exportInventoryCsv('rest-1', 'movements', { from: '21-12-2026' })
     ).rejects.toThrow('YYYY-MM-DD');
+  });
+});
+
+describe('listInventoryWastageReport tenant and date scoping', () => {
+  it('reports only WASTAGE events for the active restaurant and selected dates', async () => {
+    const report = await listInventoryWastageReport('rest-1', {
+      from: '2026-12-21',
+      to: '2026-12-21',
+    });
+
+    expect(report.totals.eventCount).toBe(1);
+    expect(report.totals.quantityByUnit).toEqual([{ unit: 'kg', quantity: 1.5 }]);
+    expect(report.totals.estimatedCostPaise).toBe(48000);
+    expect(report.byReason).toEqual([
+      expect.objectContaining({
+        key: 'SPOILAGE:kg',
+        quantity: 1.5,
+        estimatedCostPaise: 48000,
+      }),
+    ]);
+    expect(report.events[0]).toMatchObject({
+      id: 'mv-3',
+      ingredientName: 'Paneer',
+      reason: 'SPOILAGE',
+      actor: 'Asha Manager',
+      notes: 'Spoiled, "quoted"\nsecond line',
+    });
+    expect(report.events.some((row) => row.id === 'mv-2')).toBe(false);
+  });
+
+  it('rejects invalid report date ranges', async () => {
+    await expect(
+      listInventoryWastageReport('rest-1', { from: '2026-12-22', to: '2026-12-20' })
+    ).rejects.toThrow('from must be on or before to');
   });
 });
 
