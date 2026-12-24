@@ -278,6 +278,12 @@ export default function AdminInventoryPage() {
         </div>
 
         <div className="flex gap-2">
+          <a
+            href="/admin/inventory/wastage"
+            className="inline-flex h-9 items-center rounded-lg border border-[#171717]/15 px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5]"
+          >
+            Wastage report
+          </a>
           <Button
             variant="outline"
             onClick={() => void handleExport('stock')}
