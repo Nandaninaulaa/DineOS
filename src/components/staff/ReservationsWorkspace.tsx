@@ -62,7 +62,10 @@ export function ReservationsWorkspace() {
     }
   }, [date, status]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(timer);
+  }, [load]);
 
   async function send(url: string, method: string, body: unknown) {
     setBusy(true);

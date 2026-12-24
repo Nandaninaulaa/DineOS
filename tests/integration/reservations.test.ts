@@ -28,7 +28,7 @@ beforeAll(async () => {
     CREATE TABLE table_sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid, table_id uuid, status text);
     CREATE UNIQUE INDEX one_session ON table_sessions(table_id) WHERE status = 'ACTIVE';
   `);
-  await db.exec(await readFile('supabase/migrations/00006_reservations_waitlist.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/00008_reservations_waitlist.sql', 'utf8'));
   await db.query('INSERT INTO restaurants VALUES ($1, $2, $3), ($4, $2, $3)',
     [restaurant, 'Asia/Kolkata', JSON.stringify(hours), other]);
   await db.query('INSERT INTO restaurant_tables VALUES ($1, $2, 4, true), ($3, $4, 8, true)',

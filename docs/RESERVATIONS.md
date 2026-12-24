@@ -13,6 +13,6 @@ Open **Reservations** in the admin or floor portal. Staff with the floor order-u
 
 ## Deployment and verification
 
-Apply `supabase/migrations/00006_reservations_waitlist.sql` before deploying the application. The booking transaction locks the destination table and checks overlapping holds before writing. The existing unique active-session index protects seating against concurrent session creation.
+Apply `supabase/migrations/00008_reservations_waitlist.sql` before deploying the application. The booking transaction locks the destination table and checks overlapping holds before writing. The existing unique active-session index protects seating against concurrent session creation.
 
 Run `npm test` for booking route and in-process PostgreSQL transaction tests. The transaction tests use a minimal schema fixture; apply the migration to a staging Supabase project to verify deployment against the full schema.
