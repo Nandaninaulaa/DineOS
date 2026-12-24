@@ -189,25 +189,15 @@ export async function correctAttendance(
     throw new DomainError('Close the active break before closing this attendance record.', 409);
   }
 
-  const after = unwrapData(await db.from('staff_attendance').update({
-    clock_in_at: clockInAt,
-    clock_out_at: clockOutAt,
-    correction_reason: reason,
-    corrected_at: new Date().toISOString(),
-    corrected_by: actor.userId,
-    updated_at: new Date().toISOString(),
-  }).eq('id', attendanceId).eq('restaurant_id', actor.restaurantId)
-    .select('*').single<AttendanceRow>(), 'correctStaffAttendance');
-
-  unwrapData(await db.from('staff_attendance_audit').insert({
-    restaurant_id: actor.restaurantId,
-    attendance_id: attendanceId,
-    actor_user_id: actor.userId,
-    actor_member_id: actor.memberId,
-    reason,
-    before_record: before,
-    after_record: after,
-  }).select('id').single(), 'auditStaffAttendanceCorrection');
+  const after = unwrapData<AttendanceRow>(await db.rpc('rpc_correct_staff_attendance', {
+    p_attendance_id: attendanceId,
+    p_restaurant_id: actor.restaurantId,
+    p_actor_user_id: actor.userId,
+    p_actor_member_id: actor.memberId,
+    p_clock_in_at: clockInAt,
+    p_clock_out_at: clockOutAt,
+    p_reason: reason,
+  }), 'rpc_correct_staff_attendance');
 
   return mapAttendance(after);
 }
