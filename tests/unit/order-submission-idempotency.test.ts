@@ -727,9 +727,9 @@ describe('Customer Order Submission Idempotency (#53)', () => {
     expect(mocks.fakeDb!.orders).toHaveLength(6);
   });
 
-  it('aligns migration 00006 orders unique index with actor-scoped idempotency', () => {
+  it('aligns migration 00011 orders unique index with actor-scoped idempotency', () => {
     const sql = readFileSync(
-      resolve(process.cwd(), 'supabase/migrations/00006_order_submission_idempotency.sql'),
+      resolve(process.cwd(), 'supabase/migrations/00011_order_submission_idempotency.sql'),
       'utf8'
     );
     expect(sql).toContain('DROP INDEX IF EXISTS public.uq_orders_restaurant_session_idempotency;');
