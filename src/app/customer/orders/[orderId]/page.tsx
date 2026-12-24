@@ -10,7 +10,11 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
 import { cn, formatDateTime, formatINR } from '@/lib/utils';
 import { estimateOrderPreparation, shouldApplyOrderUpdate, type PreparationEstimate } from '@/services/orders/preparation-estimate';
-import { ORDER_STATUS_STEPS, type OrderStatus } from '@/services/orders/logic';
+import {
+  ORDER_STATUS_LABELS,
+  ORDER_STATUS_STEPS,
+  type OrderStatus,
+} from '@/services/orders/logic';
 
 interface OrderDetailPayload {
   id: string;
@@ -82,7 +86,9 @@ export default function CustomerOrderDetailPage() {
       setClockMs(Date.now());
       setLastRefreshedAt(new Date().toISOString());
     } catch {
-      if (sequence === requestSequence.current) setError(t('orders.networkError'));
+if (sequence === requestSequence.current) {
+  setError(t('orders.networkError'));
+}
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
@@ -167,9 +173,22 @@ export default function CustomerOrderDetailPage() {
 
   const currentStepIdx = ORDER_STATUS_STEPS.indexOf(order.status);
   const estimate = order.preparationEstimate
-    ? estimateOrderPreparation({ status: order.status, createdAt: order.createdAt, updatedAt: order.updatedAt, history: order.history, itemPrepMinutes: [order.preparationEstimate.estimatedPrepMinutes], asOfMs: clockMs, observedAt: lastRefreshedAt })
+const estimatedPreparation =
+  order.preparationEstimate
+    ? estimateOrderPreparation({
+        status: order.status,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+        history: order.history,
+        itemPrepMinutes: [
+          order.preparationEstimate.estimatedPrepMinutes,
+        ],
+        asOfMs: clockMs,
+        observedAt: lastRefreshedAt,
+      })
     : null;
-  const estimate = order.preparationEstimate
+
+const estimate = order.preparationEstimate;
     ? estimateOrderPreparation({
         status: order.status,
         createdAt: order.createdAt,
@@ -254,22 +273,42 @@ export default function CustomerOrderDetailPage() {
         </Card>
       )}
 
-      {estimate && (
-        <Card className="space-y-2 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#171717]">{t('orders.preparationEstimate')}</h2>
-            <Badge tone="neutral">{t('orders.estimateDisclaimer')}</Badge>
-          </div>
-          {estimate.kind === 'waiting' || estimate.kind === 'preparing' ? (
-            <div className="space-y-1" role="status" aria-live="polite">
-              <p className="text-2xl font-semibold tabular-nums text-[#171717]">{t('orders.minutesRemaining', { minutes: estimate.remainingMinutes })}</p>
-              <p className="text-xs text-[#525252]">{estimate.kind === 'waiting' ? t('orders.waitingKitchen') : t('orders.kitchenPreparing')} {' '}{t('orders.basedOnPrepEstimate', { minutes: estimate.estimatedPrepMinutes })}</p>
-            </div>
-          ) : <p className="text-sm text-[#525252]" role="status">{t(`orders.estimate.${estimate.kind}`)}</p>}
-          <p className="text-xs text-[#737373]">{t('orders.estimateMayChange')}</p>
-        </Card>
-      )}
+{estimate && (
+  <Card className="space-y-2 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-sm font-semibold text-[#171717]">
+        {t('orders.preparationEstimate')}
+      </h2>
+      <Badge tone="neutral">{t('orders.estimateDisclaimer')}</Badge>
+    </div>
 
+    {estimate.kind === 'waiting' || estimate.kind === 'preparing' ? (
+      <div className="space-y-1" role="status" aria-live="polite">
+        <p className="text-2xl font-semibold tabular-nums text-[#171717]">
+          {t('orders.minutesRemaining', {
+            minutes: estimate.remainingMinutes,
+          })}
+        </p>
+        <p className="text-xs text-[#525252]">
+          {estimate.kind === 'waiting'
+            ? t('orders.waitingKitchen')
+            : t('orders.kitchenPreparing')}{' '}
+          {t('orders.basedOnPrepEstimate', {
+            minutes: estimate.estimatedPrepMinutes,
+          })}
+        </p>
+      </div>
+    ) : (
+      <p className="text-sm text-[#525252]" role="status">
+        {t(`orders.estimate.${estimate.kind}`)}
+      </p>
+    )}
+
+    <p className="text-xs text-[#737373]">
+      {t('orders.estimateMayChange')}
+    </p>
+  </Card>
+)}
       {/* Live Status Stepper */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between gap-2" aria-live="polite">
