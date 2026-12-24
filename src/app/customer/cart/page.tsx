@@ -294,6 +294,7 @@ export default function CustomerCartPage() {
                   {formatINR(subtotalPaise)}
                 </span>
               </div>
+              {pricing.discountAmountPaise > 0 && <div className="flex justify-between text-emerald-700"><span>{pricing.pricingSnapshot.discount?.label ?? 'Discount'}</span><span className="font-mono tabular-nums">−{formatINR(pricing.discountAmountPaise)}</span></div>}
               <div className="flex justify-between">
                 <span>
                   {t('common.tax')} ({taxConfig.taxRatePercent}%
