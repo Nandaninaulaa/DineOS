@@ -11,7 +11,44 @@ import { useCart } from '@/contexts/CartContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { localizedField } from '@/lib/i18n/locales';
 import { formatINR } from '@/lib/utils';
-import { calculateOrderPricing } from '@/services/orders/logic';
+import {
+  calculateOrderPricing,
+  ORDER_IDEMPOTENCY_HEADER,
+  serializeCanonicalOrderPayload,
+} from '@/services/orders/logic';
+
+function getOrCreateSubmissionKey(sessionId: string, signature: string): string {
+  const randomKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `ord-${crypto.randomUUID()}`
+      : `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+  if (typeof window === 'undefined') return randomKey();
+  const storageKey = `dineos_pending_order_idemp_${sessionId}`;
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { signature?: string; key?: string };
+      if (parsed.signature === signature && typeof parsed.key === 'string' && parsed.key.length >= 8) {
+        return parsed.key;
+      }
+    }
+    const freshKey = randomKey();
+    window.sessionStorage.setItem(storageKey, JSON.stringify({ signature, key: freshKey }));
+    return freshKey;
+  } catch {
+    return randomKey();
+  }
+}
+
+function clearPendingSubmissionKey(sessionId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(`dineos_pending_order_idemp_${sessionId}`);
+  } catch {
+    // Ignore storage removal failures
+  }
+}
 
 export default function CustomerCartPage() {
   const router = useRouter();
@@ -95,22 +132,33 @@ export default function CustomerCartPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (!ctx?.dining || submitting) return;
+    const sessionId = ctx.dining.session.id;
     setSubmitError('');
     setSubmitting(true);
     try {
+      const payload = {
+        items: items.map((ci) => ({
+          menuItemId: ci.menuItem.id,
+          quantity: ci.quantity,
+          customizationIds: ci.customizations.map((c) => c.id),
+          specialInstructions: ci.notes || undefined,
+        })),
+        specialInstructions: specialInstructions.trim() || undefined,
+        paymentMethod,
+      };
+      const signature = serializeCanonicalOrderPayload(payload);
+      const idempotencyKey = getOrCreateSubmissionKey(sessionId, signature);
+
       const res = await fetch('/api/customer/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          [ORDER_IDEMPOTENCY_HEADER]: idempotencyKey,
+        },
         body: JSON.stringify({
-          items: items.map((ci) => ({
-            menuItemId: ci.menuItem.id,
-            quantity: ci.quantity,
-            customizationIds: ci.customizations.map((c) => c.id),
-            specialInstructions: ci.notes || undefined,
-          })),
-          specialInstructions: specialInstructions.trim() || undefined,
-          paymentMethod,
+          ...payload,
+          idempotencyKey,
         }),
       });
       const json = await res.json();
@@ -121,15 +169,19 @@ export default function CustomerCartPage() {
         requestAnimationFrame(() => submitErrorRef.current?.focus());
         return;
       }
+      clearPendingSubmissionKey(sessionId);
       clearCart();
       toast({
-        title: `Order #${json.order.orderNumber} sent to kitchen`,
+        title: json.idempotentReplay
+          ? `Order #${json.order.orderNumber} already received`
+          : `Order #${json.order.orderNumber} sent to kitchen`,
         kind: 'success',
       });
       router.push(`/customer/orders/${json.order.id}`);
     } catch {
-      setSubmitError('Network error placing order');
-      toast({ title: 'Network error placing order', kind: 'error' });
+      const networkMessage = 'Network error placing order. Retry safely without duplicating your order.';
+      setSubmitError(networkMessage);
+      toast({ title: networkMessage, kind: 'error' });
       requestAnimationFrame(() => submitErrorRef.current?.focus());
     } finally {
       setSubmitting(false);
