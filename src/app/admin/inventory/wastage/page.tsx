@@ -39,7 +39,7 @@ interface WastageEvent {
 interface Report {
   totals: {
     eventCount: number;
-    quantity: number;
+    quantityByUnit: Array<{ unit: string; quantity: number }>;
     estimatedCostPaise: number | null;
     costedEvents: number;
   };
@@ -49,7 +49,7 @@ interface Report {
 }
 
 const EMPTY_REPORT: Report = {
-  totals: { eventCount: 0, quantity: 0, estimatedCostPaise: null, costedEvents: 0 },
+  totals: { eventCount: 0, quantityByUnit: [], estimatedCostPaise: null, costedEvents: 0 },
   byIngredient: [],
   byReason: [],
   events: [],
@@ -297,7 +297,13 @@ export default function InventoryWastagePage() {
           </div>
           <div className="rounded-xl border border-[#171717]/10 bg-white p-4">
             <p className="text-xs text-[#737373]">Quantity wasted</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{report.totals.quantity.toFixed(3)}</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {report.totals.quantityByUnit.length === 0
+                ? '0'
+                : report.totals.quantityByUnit
+                    .map((item) => `${item.quantity.toFixed(3)} ${item.unit}`)
+                    .join(' · ')}
+            </p>
           </div>
           <div className="rounded-xl border border-[#171717]/10 bg-white p-4">
             <p className="text-xs text-[#737373]">Estimated cost</p>
@@ -356,7 +362,7 @@ export default function InventoryWastagePage() {
                     {report.byReason.map((item) => (
                       <tr key={item.key}>
                         <td className="px-4 py-3 font-medium">{item.label}</td>
-                        <td className="px-4 py-3 tabular-nums">{item.quantity.toFixed(3)}</td>
+                        <td className="px-4 py-3 tabular-nums">{item.quantity.toFixed(3)} {item.unit}</td>
                         <td className="px-4 py-3 tabular-nums">{item.eventCount}</td>
                         <td className="px-4 py-3"><Cost value={item.estimatedCostPaise} /></td>
                       </tr>
