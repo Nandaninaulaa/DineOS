@@ -39,6 +39,27 @@ export function localeStorageKey(restaurantId: string): string {
   return `dineos_customer_locale_${restaurantId}`;
 }
 
+/** The cart/session do not participate in locale persistence. */
+export function readPersistedLocale(
+  restaurantId: string,
+  config: LanguageConfig,
+  storage: Pick<Storage, 'getItem'> | null
+): Locale {
+  if (!storage) return config.defaultLocale;
+  try { return resolveLocale(storage.getItem(localeStorageKey(restaurantId)), config); }
+  catch { return config.defaultLocale; }
+}
+
+export function savePersistedLocale(
+  restaurantId: string,
+  locale: Locale,
+  storage: Pick<Storage, 'setItem'> | null
+): void {
+  if (!storage) return;
+  try { storage.setItem(localeStorageKey(restaurantId), locale); }
+  catch { /* Private browsing or unavailable storage: keep in-memory choice. */ }
+}
+
 export interface MenuTranslations {
   en?: { name?: string; description?: string; groupName?: string };
   hi?: { name?: string; description?: string; groupName?: string };
