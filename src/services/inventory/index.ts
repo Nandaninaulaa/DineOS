@@ -25,6 +25,7 @@ import {
   type StockMovementExportRow,
 } from '@/services/inventory/logic';
 import { buildAlertDedupeKey } from '@/services/orders/logic';
+import { normalizeRecipeQuantities } from '@/services/inventory/margins';
 import type {
   DbIngredientRow,
   DbInventoryRow,
@@ -301,6 +302,27 @@ export async function upsertRecipe(
   }
   const input = parsed.data;
   const db = requireSupabaseDb();
+  const ingredientIds = [...new Set(input.ingredients.map((entry) => entry.ingredientId))];
+  const ingredients = ingredientIds.length === 0 ? [] : unwrapList(
+    await db.from('ingredients').select('id, restaurant_id, name, unit, cost_per_unit_paise, is_active')
+      .eq('restaurant_id', actor.restaurantId)
+      .in('id', ingredientIds)
+      .returns<Array<Pick<DbIngredientRow, 'id' | 'restaurant_id' | 'name' | 'unit' | 'cost_per_unit_paise' | 'is_active'>>>(),
+    'recipeInputIngredients'
+  );
+  let normalized: Array<{ ingredientId: string; quantityRequired: number }>;
+  try {
+    normalized = normalizeRecipeQuantities(
+      actor.restaurantId, input.ingredients,
+      ingredients.map((ing) => ({
+        id: ing.id, restaurantId: ing.restaurant_id, name: ing.name,
+        unit: ing.unit, costPerUnitPaise: ing.cost_per_unit_paise,
+        isActive: ing.is_active,
+      }))
+    );
+  } catch (error) {
+    throw new DomainError(error instanceof Error ? error.message : 'Invalid ingredient units', 400);
+  }
 
   const recipeRow = unwrapData<DbRecipeRow>(
     await db.rpc('rpc_upsert_recipe', {
@@ -309,7 +331,7 @@ export async function upsertRecipe(
       p_actor_member_id: actor.memberId,
       p_menu_item_id: input.menuItemId,
       p_instructions: input.instructions || null,
-      p_ingredients: input.ingredients,
+      p_ingredients: normalized,
       p_ip_address: ipAddress ?? null,
     }),
     'rpc_upsert_recipe'
