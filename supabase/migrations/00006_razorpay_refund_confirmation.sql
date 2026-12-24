@@ -363,8 +363,11 @@ BEGIN
     v_refund.id, p_status, p_provider_refund_id, p_failure_reason, 'webhook'
   );
 
+  -- Not NOW(): a refund replayed at capture must sort after the payment.captured
+  -- event stored by the same transaction. The payment reconciliation report
+  -- treats the latest event as the current provider status.
   UPDATE public.payment_webhook_events
-  SET status = 'PROCESSED', processed_at = NOW()
+  SET status = 'PROCESSED', processed_at = clock_timestamp()
   WHERE id = p_webhook_id;
 
   RETURN v_refund;

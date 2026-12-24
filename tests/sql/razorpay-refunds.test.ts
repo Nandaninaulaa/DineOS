@@ -233,6 +233,24 @@ describe('refund events that arrive before capture', () => {
     expect(await paymentState(db, p)).toEqual({ status: 'PARTIALLY_REFUNDED', refunded: 400 });
   });
 
+  it('are dated after the capture that replays them, so the refund stays the latest event', async () => {
+    const p = await fx.payment({ status: 'PENDING' });
+    const eventId = randomUUID();
+    await refundWebhook(db, p, { eventId });
+
+    const event = await db.transaction(async (tx) => {
+      await tx.query('SELECT pg_sleep(0.01)');
+      await paymentWebhook(tx, p, 'payment.captured');
+      // NOW() is the time stored on the payment.captured event.
+      return one(
+        tx,
+        'SELECT status, processed_at > NOW() AS after_capture FROM payment_webhook_events WHERE event_id = $1',
+        [eventId]
+      );
+    });
+    expect(event).toEqual({ status: 'PROCESSED', after_capture: true });
+  });
+
   it('are stored once when redelivered, and applied once', async () => {
     const p = await fx.payment({ status: 'PENDING' });
     const event = { providerRefundId: newRefundId(), amount: 400, eventId: randomUUID() };
