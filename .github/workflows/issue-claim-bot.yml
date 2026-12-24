@@ -139,13 +139,6 @@ jobs:
                 });
                 return;
               }
-                await github.rest.issues.createComment({
-                  owner, repo, issue_number,
-                  body: `@${actor}, this issue is already claimed by you. You're good to go!`
-                });
-                return;
-              }
-
               if (assignees.length > 0 || hasClaimLabel) {
                 const ownerText = assignees.length
                   ? assignees.map(name => `@${name}`).join(", ")
