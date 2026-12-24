@@ -5,7 +5,7 @@ import { requirePortalPageAccess } from '@/lib/auth/session';
 export const dynamic = 'force-dynamic';
 
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
-  const actor = await requirePortalPageAccess(['WAITER', 'MANAGER', 'OWNER'], '/staff');
+  const actor = await requirePortalPageAccess(['WAITER', 'KITCHEN', 'MANAGER', 'OWNER'], '/staff');
 
   return (
     <StaffShell
