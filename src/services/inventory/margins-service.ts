@@ -34,8 +34,8 @@ export async function getRestaurantMenuMargins(restaurantId: string) {
       'marginIngredients'
     ),
     unwrapMaybe(
-      await db.from('restaurants').select('currency, ingredient_cost_target_percent')
-        .eq('id', restaurantId).maybeSingle<{ currency: string; ingredient_cost_target_percent: number }>(),
+      await db.from('restaurants').select('currency, ingredient_cost_target_percent, tax_config')
+        .eq('id', restaurantId).maybeSingle<{ currency: string; ingredient_cost_target_percent: number; tax_config: { taxRatePercent: number; pricesIncludeTax?: boolean } }>(),
       'marginRestaurantCurrency'
     ),
   ]);
@@ -45,8 +45,10 @@ export async function getRestaurantMenuMargins(restaurantId: string) {
     restaurantId,
     currency: restaurant?.currency ?? 'INR',
     targetCostPercent,
+    pricesIncludeTax: Boolean(restaurant?.tax_config.pricesIncludeTax),
     ...calculateMenuMargins({
       restaurantId, targetCostPercent,
+      taxConfig: restaurant?.tax_config,
       items: menu.map((r) => ({
         id: r.id, restaurantId: r.restaurant_id, name: r.name,
         pricePaise: Number(r.price_paise),
