@@ -35,7 +35,7 @@ export interface RecipeUnitInput {
 export function compatibleCostUnits(unit: string): string[] {
   const key = unit.trim().toLowerCase() as CostUnit;
   const definition = UNIT_SCALE[key];
-  if (!definition) return [unit];
+  if (!definition) return [unit.trim().toLowerCase()];
   return (Object.keys(UNIT_SCALE) as CostUnit[])
     .filter((other) => UNIT_SCALE[other].family === definition.family);
 }
