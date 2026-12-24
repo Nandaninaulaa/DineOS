@@ -22,9 +22,9 @@ export async function getRestaurantMenuMargins(restaurantId: string, targetCostP
       'marginRecipes'
     ),
     unwrapList(
-      await db.from('recipe_ingredients').select('recipe_id, restaurant_id, ingredient_id, quantity_required, quantity_unit')
+      await db.from('recipe_ingredients').select('recipe_id, restaurant_id, ingredient_id, quantity_required')
         .eq('restaurant_id', restaurantId)
-        .returns<Array<Pick<DbRecipeIngredientRow, 'recipe_id' | 'restaurant_id' | 'ingredient_id' | 'quantity_required' | 'quantity_unit'>>>(),
+        .returns<Array<Pick<DbRecipeIngredientRow, 'recipe_id' | 'restaurant_id' | 'ingredient_id' | 'quantity_required'>>>(),
       'marginRecipeIngredients'
     ),
     unwrapList(
@@ -55,7 +55,6 @@ export async function getRestaurantMenuMargins(restaurantId: string, targetCostP
       lines: lines.map((r) => ({
         recipeId: r.recipe_id, restaurantId: r.restaurant_id,
         ingredientId: r.ingredient_id, quantityRequired: Number(r.quantity_required),
-        quantityUnit: r.quantity_unit,
       })),
       ingredients: ingredients.map((r) => ({
         id: r.id, restaurantId: r.restaurant_id, name: r.name, unit: r.unit,
