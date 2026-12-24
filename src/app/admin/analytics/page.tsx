@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { formatINR } from '@/lib/utils';
+import { FinancialSummary } from './financial-summary';
 import {
   analyticsCsvFilename,
   applyAnalyticsLoadResult,
@@ -200,6 +201,7 @@ export default function AdminAnalyticsPage() {
         <EmptyState title="Analytics unavailable" />
       ) : (
         <>
+          <FinancialSummary />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {

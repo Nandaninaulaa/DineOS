@@ -71,7 +71,7 @@ export function hourInTimeZone(instant: Date, timeZone: string): number {
 }
 
 export function aggregateRestaurantAnalytics(input: AnalyticsInput) {
-  const verifiedPayments = input.payments.filter((p) => p.status === 'SUCCESS');
+  const verifiedPayments = input.payments.filter((p) => ['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(p.status));
   const verifiedRevenuePaise = verifiedPayments.reduce(
     (sum, p) => sum + Math.max(0, p.amountPaise - (p.refundedAmountPaise || 0)),
     0
