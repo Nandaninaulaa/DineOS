@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateWorkedMinutes, updateBreakIntervals, canAccessAttendance, canClockOut, canReviewAttendance, validateCorrectionTimes, restaurantDateKey } from '../../src/services/attendance/logic';
+import { calculateWorkedMinutes, updateBreakIntervals, canAccessAttendance, canClockOut, canReviewAttendance, validateCorrectionTimes, restaurantDateKey, calculateDailyWorkedMinutes } from '../../src/services/attendance/logic';
 
 describe('staff attendance rules', () => {
   it('rejects duplicate active breaks and ending a missing break', () => {
@@ -68,4 +68,15 @@ describe('attendance permissions, corrections and timezone boundaries', () => {
     expect(restaurantDateKey('2026-12-24T20:00:00.000Z', 'Asia/Kolkata')).toBe('2026-12-25');
     expect(restaurantDateKey('2026-12-24T20:00:00.000Z', 'America/Los_Angeles')).toBe('2026-12-24');
   });
+});
+
+it('splits an overnight shift at the restaurant-local midnight boundary', () => {
+  const daily = calculateDailyWorkedMinutes(
+    '2026-12-24T18:00:00.000Z',
+    '2026-12-24T19:00:00.000Z',
+    [],
+    'Asia/Kolkata'
+  );
+  expect(daily.get('2026-12-24')).toBe(30);
+  expect(daily.get('2026-12-25')).toBe(30);
 });
