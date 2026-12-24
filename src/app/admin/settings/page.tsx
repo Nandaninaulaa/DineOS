@@ -46,6 +46,13 @@ interface RestaurantSettingsPayload {
   };
 }
 
+function toLocalDateTimeInput(value?: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export default function AdminSettingsPage() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -343,9 +350,9 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, priority: Number(e.target.value) } : item) } })} />
                 <Input label="Minimum order value (paise)" type="number" min="0" step="1" disabled={!canManagePricing} value={rule.minimumSubtotalPaise ?? ''}
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, minimumSubtotalPaise: e.target.value ? Number(e.target.value) : undefined } : item) } })} />
-                <Input label="Starts at (optional)" type="datetime-local" disabled={!canManagePricing} value={rule.startsAt ? new Date(rule.startsAt).toISOString().slice(0, 16) : ''}
+                <Input label="Starts at (your local time, optional)" type="datetime-local" disabled={!canManagePricing} value={toLocalDateTimeInput(rule.startsAt)}
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, startsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
-                <Input label="Ends at (optional)" type="datetime-local" disabled={!canManagePricing} value={rule.endsAt ? new Date(rule.endsAt).toISOString().slice(0, 16) : ''}
+                <Input label="Ends at (your local time, optional)" type="datetime-local" disabled={!canManagePricing} value={toLocalDateTimeInput(rule.endsAt)}
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, endsAt: e.target.value ? new Date(e.target.value).toISOString() : null } : item) } })} />
                 <Input label="Menu item IDs (comma-separated)" disabled={!canManagePricing} value={(rule.menuItemIds ?? []).join(',')}
                   onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, menuItemIds: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) } : item) } })} />
