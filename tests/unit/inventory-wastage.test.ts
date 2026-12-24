@@ -1,3 +1,4 @@
+import { adjustStockSchema } from '@/lib/validations/schemas';
 import { describe, expect, it } from 'vitest';
 import {
   buildWastageReport,
@@ -21,6 +22,36 @@ const event = (overrides: Partial<WastageReportEvent> = {}): WastageReportEvent 
 });
 
 describe('inventory wastage reporting', () => {
+  it('requires a structured reason and positive quantity for wastage', () => {
+    expect(
+      adjustStockSchema.safeParse({
+        movementType: 'WASTAGE',
+        quantityDelta: 1.25,
+        wastageReason: 'SPOILAGE',
+      }).success
+    ).toBe(true);
+    expect(
+      adjustStockSchema.safeParse({
+        movementType: 'WASTAGE',
+        quantityDelta: 1.25,
+      }).success
+    ).toBe(false);
+    expect(
+      adjustStockSchema.safeParse({
+        movementType: 'WASTAGE',
+        quantityDelta: 0,
+        wastageReason: 'EXPIRY',
+      }).success
+    ).toBe(false);
+    expect(
+      adjustStockSchema.safeParse({
+        movementType: 'RESTOCK',
+        quantityDelta: 2,
+        wastageReason: 'DAMAGE',
+      }).success
+    ).toBe(false);
+  });
+
   it('aggregates quantity and estimated cost by ingredient and reason', () => {
     const report = buildWastageReport([
       event(),
