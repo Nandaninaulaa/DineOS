@@ -1,4 +1,5 @@
 import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+import type { AvailabilityWindow, MenuAvailabilityReason } from '@/services/menu/availability';
 
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
@@ -279,6 +280,7 @@ export interface DbMenuItemRow {
   image_url: string | null;
   dietary_type: DietaryType;
   prep_time_minutes: number;
+  availability_windows?: AvailabilityWindow[] | null;
   is_available: boolean;
   is_popular: boolean;
   is_recommended: boolean;
@@ -709,6 +711,8 @@ export interface MenuItemModel {
   imageUrl: string | null;
   dietaryType: DietaryType;
   prepTimeMinutes: number;
+  availabilityWindows?: AvailabilityWindow[] | null;
+  availabilityReason?: MenuAvailabilityReason;
   isAvailable: boolean;
   isPopular: boolean;
   isRecommended: boolean;
