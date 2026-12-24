@@ -385,7 +385,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         </div>
 
         {/* Categories */}
-        <div role="group" aria-label="Menu categories" className="flex gap-2 overflow-x-auto no-scrollbar pt-1">
+        <div role="group" aria-label="Menu categories" className="flex gap-2 overflow-x-auto pt-1">
           <button
             type="button"
             aria-pressed={activeCategory === 'ALL'}
@@ -452,7 +452,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                     <div className="relative aspect-[4/3] w-full bg-[#f4f4f5]">
                       <Image
                         src={item.imageUrl}
-                        alt={item.name}
+                        alt=""
                         fill
                         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         className="object-cover"
@@ -464,7 +464,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <DietaryMark type={item.dietaryType} />
-                        <h2 className="text-sm font-semibold text-[#171717] truncate">
+                        <h2 className="text-sm font-semibold text-[#171717] break-words">
                           {item.name}
                         </h2>
                       </div>
@@ -620,9 +620,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                           key={opt.id}
                           type="button"
                           disabled={!opt.isAvailable}
-                          role={isVariant ? 'radio' : 'checkbox'}
-                          aria-checked={selected}
-                          aria-invalid={Boolean(customError) && isRequired && !options.some((item) => selectedCustomIds.includes(item.id)) || undefined}
+                          aria-pressed={selected}
+                          aria-invalid={(Boolean(customError) && isRequired && !options.some((item) => selectedCustomIds.includes(item.id))) || undefined}
                           aria-describedby={customError ? 'customer-customization-error' : undefined}
                           onClick={() => toggleCustomization(opt)}
                           className={cn(
