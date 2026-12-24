@@ -185,7 +185,7 @@ export default function CustomerCartPage() {
                       {formatINR(unitPaise * item.quantity)}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
+                      <div role="group" aria-label={`Quantity of ${item.menuItem.name}`} className="inline-flex items-center rounded-lg border border-[#171717]/15">
                         <button
                           type="button"
                           aria-label={`Decrease ${item.menuItem.name}`}
@@ -201,7 +201,7 @@ export default function CustomerCartPage() {
                           type="button"
                           aria-label={`Increase ${item.menuItem.name}`}
                           onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
@@ -210,7 +210,7 @@ export default function CustomerCartPage() {
                         type="button"
                         aria-label={`Remove ${item.menuItem.name}`}
                         onClick={() => removeItem(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#737373] hover:bg-red-50 hover:text-[#dc2626]"
+                        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#525252] hover:bg-red-50 hover:text-[#b91c1c]"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
