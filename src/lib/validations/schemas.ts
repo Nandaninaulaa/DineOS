@@ -22,6 +22,26 @@ export const registerRestaurantSchema = z.object({
   serviceChargePercent: z.coerce.number().min(0).max(30).default(0),
 });
 
+export const languageConfigSchema = z.object({
+  defaultLocale: z.enum(['en', 'hi', 'es']),
+  supportedLocales: z.array(z.enum(['en', 'hi', 'es'])).min(1).max(3)
+    .refine((values) => new Set(values).size === values.length, 'Duplicate languages are not allowed'),
+}).refine((value) => value.supportedLocales.includes(value.defaultLocale), {
+  message: 'Default language must be enabled',
+});
+
+export const menuTranslationsSchema = z.object({
+  en: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+  hi: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+  es: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+}).strict();
+
+export const menuTranslationUpdateSchema = z.object({
+  kind: z.enum(['category', 'item', 'customization']),
+  id: z.string().uuid(),
+  translations: menuTranslationsSchema,
+});
+
 export const restaurantSettingsSchema = z.object({
   name: z.string().trim().min(2).max(120),
   address: z.string().trim().min(5).max(300),
@@ -49,6 +69,7 @@ export const restaurantSettingsSchema = z.object({
     razorpayKeyId: z.string().trim().max(80).nullable().optional().or(z.literal('')),
     razorpayKeySecret: z.string().trim().max(120).optional(),
   }),
+  languageConfig: languageConfigSchema.optional(),
   orderingPreferences: z.object({
     autoAcceptOrders: z.boolean(),
     allowGuestOrders: z.boolean(),
