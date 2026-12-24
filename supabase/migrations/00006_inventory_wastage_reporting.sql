@@ -2,7 +2,17 @@
 -- WASTAGE remains a stock_movements row and uses the same locked stock update path.
 
 ALTER TABLE public.stock_movements
-  ADD COLUMN IF NOT EXISTS wastage_reason TEXT;
+  ADD COLUMN IF NOT EXISTS wastage_reason TEXT,
+  ADD COLUMN IF NOT EXISTS unit_snapshot TEXT,
+  ADD COLUMN IF NOT EXISTS cost_per_unit_paise_snapshot INTEGER;
+
+-- Preserve the ingredient unit and cost as they were when the movement occurred.
+UPDATE public.stock_movements AS movement
+SET unit_snapshot = ingredient.unit,
+    cost_per_unit_paise_snapshot = ingredient.cost_per_unit_paise
+FROM public.ingredients AS ingredient
+WHERE ingredient.id = movement.ingredient_id
+  AND (movement.unit_snapshot IS NULL OR movement.cost_per_unit_paise_snapshot IS NULL);
 
 -- Existing wastage rows predate structured reasons; preserve them as OTHER.
 UPDATE public.stock_movements
@@ -114,11 +124,12 @@ BEGIN
 
   INSERT INTO public.stock_movements (
     restaurant_id, ingredient_id, movement_type, quantity_delta, balance_after,
-    notes, performed_by, wastage_reason
+    notes, performed_by, wastage_reason, unit_snapshot, cost_per_unit_paise_snapshot
   ) VALUES (
     p_restaurant_id, v_ing.id, p_movement_type, v_signed_delta, v_next_qty,
     NULLIF(p_notes, ''), p_actor_user_id,
-    CASE WHEN p_movement_type = 'WASTAGE' THEN p_wastage_reason ELSE NULL END
+    CASE WHEN p_movement_type = 'WASTAGE' THEN p_wastage_reason ELSE NULL END,
+    v_ing.unit, v_ing.cost_per_unit_paise
   );
 
   PERFORM public.internal_sync_inventory_alerts(
