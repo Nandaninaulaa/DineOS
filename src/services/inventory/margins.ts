@@ -115,6 +115,8 @@ export interface MenuMarginRow {
   menuItemId: string;
   name: string;
   pricePaise: number;
+  /** Menu price less included tax, if tax is included; otherwise menu price. */
+  netSellingPricePaise: number;
   recipeCostPaise: number | null;
   grossProfitPaise: number | null;
   marginPercent: number | null;
@@ -150,6 +152,7 @@ export function calculateMenuMargins(input: {
   lines: MarginRecipeLine[];
   ingredients: MarginIngredient[];
   targetCostPercent?: number;
+  taxConfig?: { taxRatePercent: number; pricesIncludeTax?: boolean };
 }): MarginOverview {
   const { restaurantId } = input;
   const ingredients = new Map(input.ingredients.filter((x) => x.restaurantId === restaurantId).map((x) => [x.id, x]));
@@ -196,17 +199,24 @@ export function calculateMenuMargins(input: {
         rawCostPaise += quantity * ingredient.costPerUnitPaise;
       }
     }
-    if (!Number.isSafeInteger(item.pricePaise) || item.pricePaise <= 0) {
-      issues.push({ code: 'INVALID_PRICE', message: 'Selling price must be positive' });
+    const taxRate = Math.max(0, input.taxConfig?.taxRatePercent ?? 0);
+    const includedTax = input.taxConfig?.pricesIncludeTax && taxRate > 0
+      ? Math.round(item.pricePaise * taxRate / (100 + taxRate))
+      : 0;
+    const netSellingPricePaise = item.pricePaise - includedTax;
+    if (!Number.isSafeInteger(item.pricePaise) || item.pricePaise <= 0 ||
+        netSellingPricePaise <= 0) {
+      issues.push({ code: 'INVALID_PRICE', message: 'Pre-tax selling price must be positive' });
     }
-    const complete = issues.length === 0 && Number.isFinite(rawCostPaise) && rawCostPaise >= 0;
-    const recipeCostPaise = complete ? Math.round(rawCostPaise) : null;
-    const grossProfitPaise = recipeCostPaise === null ? null : item.pricePaise - recipeCostPaise;
+    const roundedCost = Math.round(rawCostPaise);
+    const complete = issues.length === 0 && Number.isSafeInteger(roundedCost) && roundedCost >= 0;
+    const recipeCostPaise = complete ? roundedCost : null;
+    const grossProfitPaise = recipeCostPaise === null ? null : netSellingPricePaise - recipeCostPaise;
     return {
       menuItemId: item.id, name: item.name, pricePaise: item.pricePaise,
-      recipeCostPaise, grossProfitPaise,
-      marginPercent: grossProfitPaise === null ? null : roundedPercentage(grossProfitPaise, item.pricePaise),
-      ingredientCostPercent: recipeCostPaise === null ? null : roundedPercentage(recipeCostPaise, item.pricePaise),
+      netSellingPricePaise, recipeCostPaise, grossProfitPaise,
+      marginPercent: grossProfitPaise === null ? null : roundedPercentage(grossProfitPaise, netSellingPricePaise),
+      ingredientCostPercent: recipeCostPaise === null ? null : roundedPercentage(recipeCostPaise, netSellingPricePaise),
       complete, issues,
     };
   });
