@@ -12,6 +12,8 @@ import {
   Utensils,
 } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
+import { useLocale } from '@/contexts/LocaleContext';
+import type { LanguageConfig, Locale } from '@/lib/i18n/locales';
 import { useToast } from '@/components/ui/Toast';
 import { Badge, Button } from '@/components/ui/primitives';
 import { DineOSLogo } from '@/components/shared/DineOSLogo';
@@ -32,6 +34,7 @@ export interface CustomerContextPayload {
       address: string;
       phone: string;
       currency: string;
+      languageConfig?: LanguageConfig;
       taxConfig: {
         taxRatePercent: number;
         serviceChargePercent: number;
@@ -67,16 +70,17 @@ export interface CustomerContextPayload {
 }
 
 const NAV_ITEMS = [
-  { href: '/customer/menu', label: 'Menu', icon: Utensils },
-  { href: '/customer/cart', label: 'Cart', icon: ShoppingBag },
-  { href: '/customer/orders', label: 'Orders', icon: ClipboardList },
-  { href: '/customer/bills', label: 'Bill', icon: Receipt },
-  { href: '/customer/profile', label: 'Account', icon: User },
-];
+  { href: '/customer/menu', label: 'common.menu', icon: Utensils },
+  { href: '/customer/cart', label: 'common.cart', icon: ShoppingBag },
+  { href: '/customer/orders', label: 'common.orders', icon: ClipboardList },
+  { href: '/customer/bills', label: 'common.bill', icon: Receipt },
+  { href: '/customer/profile', label: 'common.account', icon: User },
+] as const;
 
 export function CustomerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { itemCount, setSessionScope } = useCart();
+  const { locale, config, setLocale, setRestaurantConfig, t } = useLocale();
   const { toast } = useToast();
 
   const [ctx, setCtx] = useState<CustomerContextPayload | null>(null);
@@ -89,10 +93,13 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
       const json = (await res.json()) as CustomerContextPayload;
       setCtx(json);
       setSessionScope(json.dining?.session.id ?? null);
+      if (json.dining?.restaurant) {
+        setRestaurantConfig(json.dining.restaurant.id, json.dining.restaurant.languageConfig);
+      }
     } catch {
       // Non-blocking context fetch
     }
-  }, [setSessionScope]);
+  }, [setSessionScope, setRestaurantConfig]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -111,12 +118,12 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not send request', kind: 'error' });
+        toast({ title: t('common.sendFailed'), kind: 'error' });
         return;
       }
       toast({
-        title: type === 'BILL_REQUEST' ? 'Bill requested' : 'Waiter called',
-        msg: 'Floor staff has been notified for your table.',
+        title: type === 'BILL_REQUEST' ? t('common.billRequested') : t('common.waiterCalled'),
+        msg: t('common.staffNotified'),
         kind: 'success',
       });
       await loadContext();
@@ -135,7 +142,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/customer"
-              aria-label="DineOS Dining home"
+              aria-label={t("common.home")}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
             >
               <DineOSLogo variant="mark" height={34} />
@@ -146,9 +153,9 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               </p>
               <div className="flex items-center gap-2 text-xs text-[#5e554a]">
                 {ctx?.dining ? (
-                  <Badge tone="accent">Table {ctx.dining.table.tableNumber}</Badge>
+                  <Badge tone="accent">{t('common.table', { number: ctx.dining.table.tableNumber })}</Badge>
                 ) : (
-                  <span>Guest & Diner Portal</span>
+                  <span>{t('common.guest')}</span>
                 )}
               </div>
             </div>
@@ -159,7 +166,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               const Icon = item.icon;
               const active =
                 pathname === item.href ||
-                (item.href !== '/customer' && pathname.startsWith(`${item.href}/`));
+                pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}
@@ -172,7 +179,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{item.label}</span>
+                  <span>{t(item.label)}</span>
                   {item.href === '/customer/cart' && itemCount > 0 && (
                     <span
                       className={cn(
@@ -188,6 +195,18 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
+          <label className="shrink-0">
+            <span className="sr-only">{t('common.language')}</span>
+            <select aria-label={t('common.language')} value={locale}
+              onChange={(event) => setLocale(event.target.value as Locale)}
+              className="max-w-24 rounded-lg border border-[#1f1b16]/15 bg-white px-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#c2410c]">
+              {config.supportedLocales.map((language) => (
+                <option key={language} value={language}>
+                  {{ en: 'English', hi: 'हिन्दी', es: 'Español' }[language]}
+                </option>
+              ))}
+            </select>
+          </label>
           {ctx?.dining ? (
             <div className="flex items-center gap-2 shrink-0">
               <Button
@@ -201,9 +220,9 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 <span className="hidden sm:inline">
                   {waiterReq
                     ? waiterReq.status === 'ACKNOWLEDGED'
-                      ? 'Waiter coming'
-                      : 'Waiter paged'
-                    : 'Call waiter'}
+                      ? t('common.waiterComing')
+                      : t('common.waiterPaged')
+                    : t('common.callWaiter')}
                 </span>
               </Button>
               <Button
@@ -214,7 +233,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 className="min-h-10 sm:min-h-8 hidden sm:inline-flex"
               >
                 <Receipt className="h-3.5 w-3.5 text-[#c2410c]" strokeWidth={1.75} />
-                <span>{billReq ? 'Bill requested' : 'Request bill'}</span>
+                <span>{billReq ? t('common.billRequested') : t('common.requestBill')}</span>
               </Button>
             </div>
           ) : (
@@ -223,7 +242,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 href="/login"
                 className="inline-flex min-h-10 items-center rounded-lg border border-[#1f1b16]/15 bg-white px-3 text-xs font-medium text-[#1f1b16] hover:bg-[#fafafa]"
               >
-                Sign in
+                {t('common.signIn')}
               </Link>
             )
           )}
@@ -241,7 +260,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
             const active =
               pathname === item.href ||
-              (item.href !== '/customer' && pathname.startsWith(`${item.href}/`));
+              pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}

@@ -535,6 +535,7 @@ export async function getValidatedDiningContext() {
       address: restaurant.address,
       phone: restaurant.phone,
       currency: restaurant.currency,
+      languageConfig: restaurant.languageConfig,
       taxConfig: restaurant.taxConfig,
       paymentConfig: {
         allowCash: restaurant.paymentConfig.allowCash,

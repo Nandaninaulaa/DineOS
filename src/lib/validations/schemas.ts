@@ -22,6 +22,26 @@ export const registerRestaurantSchema = z.object({
   serviceChargePercent: z.coerce.number().min(0).max(30).default(0),
 });
 
+export const languageConfigSchema = z.object({
+  defaultLocale: z.enum(['en', 'hi', 'es']),
+  supportedLocales: z.array(z.enum(['en', 'hi', 'es'])).min(1).max(3)
+    .refine((values) => new Set(values).size === values.length, 'Duplicate languages are not allowed'),
+}).refine((value) => value.supportedLocales.includes(value.defaultLocale), {
+  message: 'Default language must be enabled',
+});
+
+export const menuTranslationsSchema = z.object({
+  en: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+  hi: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+  es: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
+}).strict();
+
+export const menuTranslationUpdateSchema = z.object({
+  kind: z.enum(['category', 'item', 'customization']),
+  id: z.string().uuid(),
+  translations: menuTranslationsSchema,
+});
+
 export const restaurantSettingsSchema = z.object({
   name: z.string().trim().min(2).max(120),
   address: z.string().trim().min(5).max(300),
@@ -49,6 +69,7 @@ export const restaurantSettingsSchema = z.object({
     razorpayKeyId: z.string().trim().max(80).nullable().optional().or(z.literal('')),
     razorpayKeySecret: z.string().trim().max(120).optional(),
   }),
+  languageConfig: languageConfigSchema.optional(),
   orderingPreferences: z.object({
     autoAcceptOrders: z.boolean(),
     allowGuestOrders: z.boolean(),
@@ -113,10 +134,23 @@ export const placeOrderItemSchema = z.object({
   specialInstructions: z.string().trim().max(250).optional(),
 });
 
+export const idempotencyKeyRegex = /^[A-Za-z0-9:_-]+$/;
+
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, 'Idempotency key must be at least 8 characters')
+  .max(128, 'Idempotency key may not exceed 128 characters')
+  .regex(
+    idempotencyKeyRegex,
+    'Idempotency key may only contain letters, numbers, colons, hyphens, and underscores'
+  );
+
 export const placeOrderSchema = z.object({
   items: z.array(placeOrderItemSchema).min(1, 'Cart cannot be empty').max(50),
   specialInstructions: z.string().trim().max(500).optional(),
   paymentMethod: z.enum(['CASH', 'UPI']).default('CASH'),
+  idempotencyKey: idempotencyKeySchema.optional(),
 });
 
 export const updateOrderStatusSchema = z.object({

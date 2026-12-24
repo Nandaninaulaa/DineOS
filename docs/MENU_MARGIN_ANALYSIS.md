@@ -12,9 +12,8 @@ read or rewritten.
 
 ## Deploy
 
-Apply migration `00005_order_submission_idempotency.sql` from PR #53 before
-this feature's `00006_menu_cost_target.sql`. This feature adds only the latter
-migration, which adds
+Apply existing upstream migrations in version order before this feature's
+`00013_menu_cost_target.sql`. This feature adds only this migration, which adds
 `restaurants.ingredient_cost_target_percent` with a default of **35.00**.
 This is an initial configurable warning target, **not a universal industry
 benchmark**. Only restaurant owners with SETTINGS_MANAGE permission can edit

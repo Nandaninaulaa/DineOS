@@ -1,3 +1,5 @@
+import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'REVOKED';
@@ -161,6 +163,7 @@ export interface DbRestaurantRow {
   tax_config: TaxConfig;
   payment_config: PaymentConfig;
   ordering_preferences: OrderingPreferences;
+  language_config?: LanguageConfig | null;
   onboarding_progress: OnboardingProgress;
   order_sequence: number;
   is_active: boolean;
@@ -253,6 +256,7 @@ export interface DbTableSessionParticipantRow {
 }
 
 export interface DbMenuCategoryRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   name: string;
@@ -265,6 +269,7 @@ export interface DbMenuCategoryRow {
 }
 
 export interface DbMenuItemRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   category_id: string;
@@ -283,6 +288,7 @@ export interface DbMenuItemRow {
 }
 
 export interface DbMenuItemCustomizationRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   menu_item_id: string;
@@ -315,8 +321,23 @@ export interface DbOrderRow {
   payment_status: PaymentStatus;
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
+  idempotency_key?: string | null;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbOrderIdempotencyKeyRow {
+  id: string;
+  restaurant_id: string;
+  table_session_id: string;
+  actor_key: string;
+  idempotency_key: string;
+  payload_hash: string;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  order_id: string | null;
+  expires_at: string;
   created_at: string;
   updated_at: string;
 }
@@ -587,6 +608,7 @@ export interface RestaurantModel {
   taxConfig: TaxConfig;
   paymentConfig: PaymentConfig;
   orderingPreferences: OrderingPreferences;
+  languageConfig?: LanguageConfig;
   onboardingProgress: OnboardingProgress;
   orderSequence: number;
   isActive: boolean;
@@ -679,6 +701,7 @@ export interface TableSessionParticipantModel {
 }
 
 export interface MenuCategoryModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   name: string;
@@ -691,6 +714,7 @@ export interface MenuCategoryModel {
 }
 
 export interface MenuItemModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   categoryId: string;
@@ -709,6 +733,7 @@ export interface MenuItemModel {
 }
 
 export interface MenuItemCustomizationModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   menuItemId: string;
@@ -741,6 +766,7 @@ export interface OrderModel {
   paymentStatus: PaymentStatus;
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
+  idempotencyKey?: string | null;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;

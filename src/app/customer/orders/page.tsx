@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { ArrowRight, ClipboardList, RefreshCw } from 'lucide-react';
 import { Badge, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
+import { useLocale } from '@/contexts/LocaleContext';
 import { formatDateTime, formatINR } from '@/lib/utils';
-import { ORDER_STATUS_LABELS, type OrderStatus } from '@/services/orders/logic';
+import type { OrderStatus } from '@/services/orders/logic';
 
 interface CustomerOrderRow {
   id: string;
@@ -33,6 +34,7 @@ function statusTone(status: OrderStatus) {
 }
 
 export default function CustomerOrdersPage() {
+  const { t } = useLocale();
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<CustomerOrderRow[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -63,20 +65,20 @@ export default function CustomerOrdersPage() {
     onChange: loadOrders,
   });
 
-  if (loading) return <Spinner label="Loading your orders..." />;
+  if (loading) return <Spinner label={t('orders.loading')} />;
 
   if (orders.length === 0) {
     return (
       <EmptyState
         icon={<ClipboardList className="h-8 w-8" strokeWidth={1.5} />}
-        title="No orders yet"
-        subtitle="Orders placed from your table session or signed-in account appear here."
+        title={t('orders.empty')}
+        subtitle={t('orders.emptyDescription')}
         action={
           <Link
             href="/customer/menu"
             className="inline-flex min-h-10 items-center rounded-lg bg-[#c2410c] px-4 text-xs font-medium text-white"
           >
-            Browse menu
+            {t("common.browseMenu")}
           </Link>
         }
       />
@@ -87,9 +89,9 @@ export default function CustomerOrdersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">Your orders</h1>
+          <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">{t('orders.title')}</h1>
           <p className="text-xs text-[#5e554a]">
-            Live kitchen progress and historical dining orders
+            {t("orders.subtitle")}
           </p>
         </div>
         <button
@@ -98,7 +100,7 @@ export default function CustomerOrdersPage() {
           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#171717]/12 bg-white px-3 text-xs font-medium text-[#525252] hover:bg-[#fafafa]"
         >
           <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-          Refresh
+          {t("common.refresh")}
         </button>
       </div>
 
@@ -110,18 +112,18 @@ export default function CustomerOrdersPage() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-semibold text-[#171717]">
-                      Order #{order.orderNumber}
+                      {t('orders.orderNumber', { number: order.orderNumber })}
                     </span>
                     <Badge tone={statusTone(order.status)}>
-                      {ORDER_STATUS_LABELS[order.status] || order.status}
+                      {t(`status.${order.status}`)}
                     </Badge>
                     <Badge tone={order.paymentStatus === 'SUCCESS' ? 'green' : 'amber'}>
-                      {order.paymentStatus === 'SUCCESS' ? 'Paid' : `Payment ${order.paymentStatus}`}
+                      {order.paymentStatus === 'SUCCESS' ? t('orders.paid') : t('orders.payment', { status: order.paymentStatus })}
                     </Badge>
                   </div>
                   <p className="text-xs text-[#525252]">
                     {order.restaurantName}
-                    {order.tableNumber ? ` · Table ${order.tableNumber}` : ''} ·{' '}
+                    {order.tableNumber ? ` · ${t('common.table', { number: order.tableNumber })}` : ''} ·{' '}
                     {formatDateTime(order.createdAt)}
                   </p>
                 </div>
