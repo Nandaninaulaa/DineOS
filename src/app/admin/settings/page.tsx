@@ -183,7 +183,7 @@ export default function AdminSettingsPage() {
           <h2 className="text-base font-medium text-[#171717]">Customer dining languages</h2>
           <p className="text-xs text-[#525252]">
             Choose the languages offered to diners. English is the fallback for missing interface
-            messages; menu text falls back to the restaurant's original content. Prices, tax and
+            messages; menu text falls back to the original restaurant-authored content. Prices, tax and
             timezone never change when diners switch language.
           </p>
           <div className="flex flex-wrap gap-4">
