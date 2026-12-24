@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChefHat, History, LayoutGrid, LogOut, ShieldCheck } from 'lucide-react';
+import { CalendarDays, ChefHat, History, LayoutGrid, LogOut, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function KitchenShell({
@@ -29,6 +29,7 @@ export function KitchenShell({
   };
 
   const navItems = [
+    { href: '/kitchen/schedule', label: 'My schedule', icon: CalendarDays },
     { href: '/kitchen', label: 'Live Queue', icon: LayoutGrid },
     { href: '/kitchen/history', label: 'Ticket History', icon: History },
   ];

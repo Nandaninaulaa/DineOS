@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Banknote, Minus, Plus, ShoppingBag, Smartphone, Trash2 } from 'lucide-react';
@@ -11,7 +11,44 @@ import { useCart } from '@/contexts/CartContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { localizedField } from '@/lib/i18n/locales';
 import { formatINR } from '@/lib/utils';
-import { calculateOrderPricing } from '@/services/orders/logic';
+import {
+  calculateOrderPricing,
+  ORDER_IDEMPOTENCY_HEADER,
+  serializeCanonicalOrderPayload,
+} from '@/services/orders/logic';
+
+function getOrCreateSubmissionKey(sessionId: string, signature: string): string {
+  const randomKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `ord-${crypto.randomUUID()}`
+      : `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+  if (typeof window === 'undefined') return randomKey();
+  const storageKey = `dineos_pending_order_idemp_${sessionId}`;
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { signature?: string; key?: string };
+      if (parsed.signature === signature && typeof parsed.key === 'string' && parsed.key.length >= 8) {
+        return parsed.key;
+      }
+    }
+    const freshKey = randomKey();
+    window.sessionStorage.setItem(storageKey, JSON.stringify({ signature, key: freshKey }));
+    return freshKey;
+  } catch {
+    return randomKey();
+  }
+}
+
+function clearPendingSubmissionKey(sessionId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(`dineos_pending_order_idemp_${sessionId}`);
+  } catch {
+    // Ignore storage removal failures
+  }
+}
 
 export default function CustomerCartPage() {
   const router = useRouter();
@@ -24,6 +61,8 @@ export default function CustomerCartPage() {
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submitErrorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     fetch('/api/customer/context', { cache: 'no-store' })
@@ -93,35 +132,57 @@ export default function CustomerCartPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ctx?.dining || submitting) return;
+    const sessionId = ctx.dining.session.id;
+    setSubmitError('');
     setSubmitting(true);
     try {
+      const payload = {
+        items: items.map((ci) => ({
+          menuItemId: ci.menuItem.id,
+          quantity: ci.quantity,
+          customizationIds: ci.customizations.map((c) => c.id),
+          specialInstructions: ci.notes || undefined,
+        })),
+        specialInstructions: specialInstructions.trim() || undefined,
+        paymentMethod,
+      };
+      const signature = serializeCanonicalOrderPayload(payload);
+      const idempotencyKey = getOrCreateSubmissionKey(sessionId, signature);
+
       const res = await fetch('/api/customer/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          [ORDER_IDEMPOTENCY_HEADER]: idempotencyKey,
+        },
         body: JSON.stringify({
-          items: items.map((ci) => ({
-            menuItemId: ci.menuItem.id,
-            quantity: ci.quantity,
-            customizationIds: ci.customizations.map((c) => c.id),
-            specialInstructions: ci.notes || undefined,
-          })),
-          specialInstructions: specialInstructions.trim() || undefined,
-          paymentMethod,
+          ...payload,
+          idempotencyKey,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not place order', kind: 'error' });
+        const message = json.error || 'Could not place order';
+        setSubmitError(message);
+        toast({ title: message, kind: 'error' });
+        requestAnimationFrame(() => submitErrorRef.current?.focus());
         return;
       }
+      clearPendingSubmissionKey(sessionId);
       clearCart();
       toast({
-        title: `Order #${json.order.orderNumber} sent to kitchen`,
+        title: json.idempotentReplay
+          ? `Order #${json.order.orderNumber} already received`
+          : `Order #${json.order.orderNumber} sent to kitchen`,
         kind: 'success',
       });
       router.push(`/customer/orders/${json.order.id}`);
     } catch {
-      toast({ title: 'Network error placing order', kind: 'error' });
+      const networkMessage = 'Network error placing order. Retry safely without duplicating your order.';
+      setSubmitError(networkMessage);
+      toast({ title: networkMessage, kind: 'error' });
+      requestAnimationFrame(() => submitErrorRef.current?.focus());
     } finally {
       setSubmitting(false);
     }
@@ -179,23 +240,23 @@ export default function CustomerCartPage() {
                       {formatINR(unitPaise * item.quantity)}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
+                      <div role="group" aria-label={`Quantity of ${item.menuItem.name}`} className="inline-flex items-center rounded-lg border border-[#171717]/15">
                         <button
                           type="button"
                           aria-label={t('common.decrease', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
-                        <span className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
+                        <span role="status" aria-label={`Quantity of ${item.menuItem.name}`} className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
                           {item.quantity}
                         </span>
                         <button
                           type="button"
                           aria-label={t('common.increase', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                           onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
@@ -204,7 +265,7 @@ export default function CustomerCartPage() {
                         type="button"
                         aria-label={t('common.remove', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                         onClick={() => removeItem(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#737373] hover:bg-red-50 hover:text-[#dc2626]"
+                        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#525252] hover:bg-red-50 hover:text-[#b91c1c]"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
@@ -237,10 +298,11 @@ export default function CustomerCartPage() {
         <div className="lg:col-span-5 space-y-4">
           <Card className="p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[#171717]">{t('cart.payment')}</h2>
-            <div className="grid gap-2.5">
+            <div role="group" aria-label="Select payment method" className="grid gap-2.5">
               {allowCash && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'CASH'}
                   onClick={() => setPaymentMethod('CASH')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'CASH'
@@ -258,6 +320,7 @@ export default function CustomerCartPage() {
               {allowOnline && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'UPI'}
                   onClick={() => setPaymentMethod('UPI')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'UPI'
@@ -310,9 +373,15 @@ export default function CustomerCartPage() {
               </div>
             </div>
 
+            {submitError && (
+              <p ref={submitErrorRef} id="cart-submit-error" role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                {submitError}
+              </p>
+            )}
             <Button
               type="submit"
               loading={submitting}
+              aria-describedby={submitError ? 'cart-submit-error' : undefined}
               disabled={!allowCash && !allowOnline}
               className="w-full min-h-11 mt-2"
             >
