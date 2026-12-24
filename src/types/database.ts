@@ -479,6 +479,8 @@ export interface DbStockMovementRow {
   performed_by: string | null;
   created_at: string;
   wastage_reason?: string | null;
+  unit_snapshot?: string | null;
+  cost_per_unit_paise_snapshot?: number | null;
 }
 
 export interface DbFeedbackRow {
