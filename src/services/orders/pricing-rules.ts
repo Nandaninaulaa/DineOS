@@ -101,12 +101,22 @@ export function calculateConfigurableOrderPricing(input: ConfigurablePricingInpu
     .filter(rule => isRuleEligible(rule, input, subtotalPaise))
     .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
   const selected = eligible[0] ?? null;
+  const selectedLines = selected && ((selected.menuItemIds?.length ?? 0) > 0 || (selected.categoryIds?.length ?? 0) > 0)
+    ? input.lines.filter(line =>
+        (line.menuItemId && selected.menuItemIds?.includes(line.menuItemId)) ||
+        (line.categoryId && selected.categoryIds?.includes(line.categoryId))
+      )
+    : input.lines;
+  const eligibleSubtotalPaise = selectedLines.reduce((sum, line) => {
+    const customDelta = line.customizations.reduce((value, option) => value + option.priceDeltaPaise, 0);
+    return sum + Math.max(0, line.basePricePaise + customDelta) * line.quantity;
+  }, 0);
   const rawDiscount = selected
     ? selected.type === 'PERCENTAGE'
-      ? roundPaise(subtotalPaise * selected.value / 100)
+      ? roundPaise(eligibleSubtotalPaise * selected.value / 100)
       : selected.value
     : 0;
-  const discountAmountPaise = Math.min(subtotalPaise, Math.max(0, rawDiscount));
+  const discountAmountPaise = Math.min(eligibleSubtotalPaise, Math.max(0, rawDiscount));
   const discountedBase = subtotalPaise - discountAmountPaise;
   const appliesAfterDiscount = input.taxConfig.serviceChargeApplyAfterDiscount ?? true;
   const serviceBase = appliesAfterDiscount ? discountedBase : subtotalPaise;
