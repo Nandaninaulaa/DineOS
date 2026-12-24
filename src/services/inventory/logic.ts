@@ -293,10 +293,20 @@ export function buildWastageReport(events: WastageReportEvent[]) {
   const costedEvents = events.filter(
     (event) => event.costPerUnitPaise !== null && event.costPerUnitPaise > 0
   );
+  const quantityByUnit = new Map<string, number>();
+  for (const event of events) {
+    quantityByUnit.set(
+      event.unit,
+      Number(((quantityByUnit.get(event.unit) ?? 0) + event.quantity).toFixed(3))
+    );
+  }
+
   return {
     totals: {
       eventCount: events.length,
-      quantity: Number(events.reduce((sum, event) => sum + event.quantity, 0).toFixed(3)),
+      quantityByUnit: [...quantityByUnit.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([unit, quantity]) => ({ unit, quantity })),
       estimatedCostPaise:
         costedEvents.length === 0
           ? null
@@ -312,9 +322,10 @@ export function buildWastageReport(events: WastageReportEvent[]) {
       (event) => event.unit
     ),
     byReason: group(
-      (event) => event.reason,
-      (event) => event.reason.replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()),
-      () => null
+      (event) => `${event.reason}:${event.unit}`,
+      (event) =>
+        `${event.reason.replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())} (${event.unit})`,
+      (event) => event.unit
     ),
     events,
   };
