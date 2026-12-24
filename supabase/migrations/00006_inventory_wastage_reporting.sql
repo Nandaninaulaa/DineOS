@@ -15,7 +15,7 @@ ALTER TABLE public.stock_movements
 ALTER TABLE public.stock_movements
   ADD CONSTRAINT stock_movements_wastage_reason_check
   CHECK (
-    (movement_type = 'WASTAGE' AND wastage_reason IN (
+    (movement_type = 'WASTAGE' AND wastage_reason IS NOT NULL AND wastage_reason IN (
       'SPOILAGE', 'EXPIRY', 'DAMAGE', 'PREPARATION_ERROR', 'OTHER'
     ))
     OR (movement_type <> 'WASTAGE' AND wastage_reason IS NULL)
