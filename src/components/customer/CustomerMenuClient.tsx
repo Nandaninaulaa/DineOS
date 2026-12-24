@@ -6,16 +6,20 @@ import Image from 'next/image';
 import { Clock, Flame, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Modal, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { useLocale } from '@/contexts/LocaleContext';
+import { localizedField, type LanguageConfig, type MenuTranslations } from '@/lib/i18n/locales';
 import { useCart, type CartCustomization } from '@/contexts/CartContext';
 import { cn, formatINR } from '@/lib/utils';
 
 interface CategoryRow {
+  translations?: MenuTranslations;
   id: string;
   name: string;
   description: string | null;
 }
 
 interface CustomizationRow {
+  translations?: MenuTranslations;
   id: string;
   groupName: string;
   optionType: 'VARIANT' | 'ADDON';
@@ -27,6 +31,7 @@ interface CustomizationRow {
 }
 
 interface MenuItemRow {
+  translations?: MenuTranslations;
   id: string;
   categoryId: string;
   name: string;
@@ -43,6 +48,8 @@ interface MenuItemRow {
 
 interface MenuPayload {
   restaurant: {
+    id: string;
+    languageConfig?: LanguageConfig;
     name: string;
     slug: string;
     address: string;
@@ -73,6 +80,7 @@ function DietaryMark({ type }: { type: MenuItemRow['dietaryType'] }) {
 export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   const { items: cartItems, addItem, updateQuantity, subtotalPaise, itemCount } = useCart();
   const { toast } = useToast();
+  const { locale, t, setRestaurantConfig } = useLocale();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -95,16 +103,17 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       const res = await fetch(`/api/customer/menu${qs}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || 'Could not load restaurant menu.');
+        setError(t('menu.loadFailed'));
         return;
       }
       setData(json);
+      setRestaurantConfig(json.restaurant.id, json.restaurant.languageConfig);
     } catch {
-      setError('Network error loading menu.');
+      setError(t('menu.networkError'));
     } finally {
       setLoading(false);
     }
-  }, [initialSlug]);
+  }, [initialSlug, setRestaurantConfig, t]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -140,6 +149,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       menuItem: {
         id: item.id,
         name: item.name,
+        translations: item.translations,
         pricePaise: item.pricePaise,
         dietaryType: item.dietaryType,
         imageUrl: item.imageUrl,
@@ -148,7 +158,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       customizations: [],
       quantity: 1,
     });
-    toast({ title: `Added ${item.name}`, kind: 'success' });
+    toast({ title: t('menu.added', { item: localizedField(item.name, item.translations, locale, 'name') }), kind: 'success' });
   };
 
   const toggleCustomization = (opt: CustomizationRow) => {
@@ -173,7 +183,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       ).length;
       if (groupCount >= Math.max(1, opt.maxSelections)) {
         toast({
-          title: `Maximum ${opt.maxSelections} selection(s) in ${opt.groupName}`,
+          title: t('menu.maxSelections', { count: opt.maxSelections, group: localizedField(opt.groupName, opt.translations, locale, 'groupName') }),
           kind: 'info',
         });
         return prev;
@@ -195,7 +205,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       const required = opts.some((o) => o.isRequired);
       const selectedInGroup = opts.filter((o) => selectedCustomIds.includes(o.id));
       if (required && selectedInGroup.length === 0) {
-        toast({ title: `Please select an option for ${groupName}`, kind: 'error' });
+        toast({ title: t('menu.selectOption', { group: localizedField(groupName, opts[0]?.translations, locale, 'groupName') }), kind: 'error' });
         return;
       }
     }
@@ -205,6 +215,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       .map((c) => ({
         id: c.id,
         groupName: c.groupName,
+        translations: c.translations,
         optionType: c.optionType,
         name: c.name,
         priceDeltaPaise: c.priceDeltaPaise,
@@ -214,6 +225,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       menuItem: {
         id: customTarget.id,
         name: customTarget.name,
+        translations: customTarget.translations,
         pricePaise: customTarget.pricePaise,
         dietaryType: customTarget.dietaryType,
         imageUrl: customTarget.imageUrl,
@@ -223,7 +235,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       quantity: customQty,
       notes: customNotes.trim() || undefined,
     });
-    toast({ title: `Added ${customQty}× ${customTarget.name}`, kind: 'success' });
+    toast({ title: t('menu.addedQuantity', { count: customQty, item: localizedField(customTarget.name, customTarget.translations, locale, 'name') }), kind: 'success' });
     setCustomTarget(null);
   };
 
@@ -237,14 +249,16 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       if (tagFilter === 'RECOMMENDED' && !item.isRecommended) return false;
       if (
         q &&
+        !localizedField(item.name, item.translations, locale, 'name').toLowerCase().includes(q) &&
         !item.name.toLowerCase().includes(q) &&
+        !localizedField(item.description, item.translations, locale, 'description').toLowerCase().includes(q) &&
         !(item.description || '').toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [activeCategory, data, dietFilter, search, tagFilter]);
+  }, [activeCategory, data, dietFilter, locale, search, tagFilter]);
 
   const simpleCartEntryByMenuId = useMemo(() => {
     const map = new Map<string, { cartId: string; quantity: number }>();
@@ -256,7 +270,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     return map;
   }, [cartItems]);
 
-  if (loading) return <Spinner label="Loading menu..." />;
+  if (loading) return <Spinner label={t('common.loadingMenu')} />;
 
   if (error || !data) {
     return (
@@ -268,7 +282,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             href="/customer"
             className="inline-flex min-h-10 items-center rounded-lg bg-[#c2410c] px-4 text-xs font-medium text-white"
           >
-            Back to dining home
+            {t('menu.backHome')}
           </Link>
         }
       />
@@ -287,12 +301,12 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">
-            {data.restaurant.name} Menu
+            {t('menu.title', { restaurant: data.restaurant.name })}
           </h1>
           <p className="text-xs text-[#5e554a]">
             {data.table
-              ? `Ordering for Table ${data.table.tableNumber}${data.table.section ? ` · ${data.table.section}` : ''}`
-              : 'Read-only menu preview — scan a table QR code to order'}
+              ? `${t('menu.tableOrder', { table: data.table.tableNumber })}${data.table.section ? ` · ${data.table.section}` : ''}`
+              : t('menu.preview')}
           </p>
         </div>
         {data.canOrder && itemCount > 0 && (
@@ -301,7 +315,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#171717] px-4 text-xs font-medium text-white hover:bg-[#262626]"
           >
             <ShoppingBag className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Cart ({itemCount}) · {formatINR(subtotalPaise)}
+            {t('common.cart')} ({itemCount}) · {formatINR(subtotalPaise)}
           </Link>
         )}
       </div>
@@ -315,21 +329,21 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
           />
           <input
             type="search"
-            aria-label="Search dishes"
+            aria-label={t('menu.search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search dishes, ingredients, or flavors..."
+            placeholder={t('menu.searchPlaceholder')}
             className="h-11 w-full rounded-lg border border-[#171717]/15 bg-white pl-9 pr-3 text-sm text-[#171717] placeholder:text-[#737373] focus:border-[#c2410c] focus:outline-none"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { key: 'ALL', label: 'All diets' },
-            { key: 'VEG', label: 'Veg' },
-            { key: 'NON_VEG', label: 'Non-Veg' },
-            { key: 'EGG', label: 'Egg' },
-            { key: 'VEGAN', label: 'Vegan' },
+            { key: 'ALL', label: t('menu.allDiets') },
+            { key: 'VEG', label: t('menu.veg') },
+            { key: 'NON_VEG', label: t('menu.nonVeg') },
+            { key: 'EGG', label: t('menu.egg') },
+            { key: 'VEGAN', label: t('menu.vegan') },
           ].map((f) => (
             <button
               key={f.key}
@@ -359,7 +373,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             )}
           >
             <Flame className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Popular
+            {t('menu.popular')}
           </button>
           <button
             type="button"
@@ -372,7 +386,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             )}
           >
             <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Chef&apos;s Picks
+            {t('menu.chefPicks')}
           </button>
         </div>
 
@@ -388,7 +402,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 : 'bg-[#f4f4f5] text-[#525252] hover:text-[#171717]'
             )}
           >
-            All ({data.items.length})
+            {t('menu.all', { count: data.items.length })}
           </button>
           {data.categories.map((cat) => (
             <button
@@ -402,7 +416,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   : 'bg-[#f4f4f5] text-[#525252] hover:text-[#171717]'
               )}
             >
-              {cat.name}
+              {localizedField(cat.name, cat.translations, locale, 'name')}
             </button>
           ))}
         </div>
@@ -411,8 +425,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       {/* Menu Grid */}
       {filteredItems.length === 0 ? (
         <EmptyState
-          title="No dishes match your filters"
-          subtitle="Try clearing the search query or switching dietary filters."
+          title={t('menu.noResults')}
+          subtitle={t('menu.tryClearing')}
           action={
             <Button
               variant="outline"
@@ -423,7 +437,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 setSearch('');
               }}
             >
-              Reset filters
+              {t('menu.resetFilters')}
             </Button>
           }
         />
@@ -438,7 +452,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                     <div className="relative aspect-[4/3] w-full bg-[#f4f4f5]">
                       <Image
                         src={item.imageUrl}
-                        alt={item.name}
+                        alt={localizedField(item.name, item.translations, locale, 'name')}
                         fill
                         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         className="object-cover"
@@ -451,7 +465,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       <div className="flex items-center gap-2 min-w-0">
                         <DietaryMark type={item.dietaryType} />
                         <h2 className="text-sm font-semibold text-[#171717] truncate">
-                          {item.name}
+                          {localizedField(item.name, item.translations, locale, 'name')}
                         </h2>
                       </div>
                       <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[#171717]">
@@ -459,21 +473,21 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       </span>
                     </div>
 
-                    {item.description && (
-                      <p className="text-xs text-[#525252] line-clamp-2">{item.description}</p>
+                    {localizedField(item.description, item.translations, locale, 'description') && (
+                      <p className="text-xs text-[#525252] line-clamp-2">{localizedField(item.description, item.translations, locale, 'description')}</p>
                     )}
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#737373]">
                         <Clock className="h-3 w-3" strokeWidth={1.75} />
-                        {item.prepTimeMinutes}m
+                        {t('menu.prepMinutes', { minutes: item.prepTimeMinutes })}
                       </span>
-                      {item.isPopular && <Badge tone="amber">Popular</Badge>}
-                      {item.isRecommended && <Badge tone="accent">Recommended</Badge>}
+                      {item.isPopular && <Badge tone="amber">{t('menu.popular')}</Badge>}
+                      {item.isRecommended && <Badge tone="accent">{t('menu.recommended')}</Badge>}
                       {item.customizations.length > 0 && (
-                        <Badge tone="neutral">Customizable</Badge>
+                        <Badge tone="neutral">{t('menu.customizable')}</Badge>
                       )}
-                      {!item.isAvailable && <Badge tone="red">Out of stock</Badge>}
+                      {!item.isAvailable && <Badge tone="red">{t('menu.outOfStock')}</Badge>}
                     </div>
                   </div>
                 </div>
@@ -482,15 +496,15 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   <div className="border-t border-[#171717]/8 px-4 py-3 flex items-center justify-between gap-2">
                     {!item.isAvailable ? (
                       <span className="text-xs font-medium text-[#737373]">
-                        Currently unavailable
+                        {t('menu.unavailableNow')}
                       </span>
                     ) : simpleCart ? (
                       <div className="flex w-full items-center justify-between">
-                        <span className="text-xs font-medium text-[#525252]">In cart</span>
+                        <span className="text-xs font-medium text-[#525252]">{t('menu.inCart')}</span>
                         <div className="inline-flex items-center rounded-lg border border-[#c2410c]/30 bg-orange-50">
                           <button
                             type="button"
-                            aria-label={`Decrease ${item.name} quantity`}
+                            aria-label={t('common.decrease', { item: localizedField(item.name, item.translations, locale, 'name') })}
                             onClick={() =>
                               updateQuantity(simpleCart.cartId, simpleCart.quantity - 1)
                             }
@@ -503,7 +517,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                           </span>
                           <button
                             type="button"
-                            aria-label={`Increase ${item.name} quantity`}
+                            aria-label={t('common.increase', { item: localizedField(item.name, item.translations, locale, 'name') })}
                             onClick={() =>
                               updateQuantity(simpleCart.cartId, simpleCart.quantity + 1)
                             }
@@ -523,12 +537,12 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                         {item.customizations.length > 0 ? (
                           <>
                             <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            Customize &amp; Add
+                            {t('menu.customizeAndAdd')}
                           </>
                         ) : (
                           <>
                             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            Add to cart
+                            {t('menu.addToCart')}
                           </>
                         )}
                       </Button>
@@ -549,14 +563,14 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             className="flex min-h-12 items-center justify-between rounded-xl bg-[#171717] px-5 py-3 text-white shadow-lg hover:bg-[#262626] transition-colors"
           >
             <div className="text-xs">
-              <span className="font-semibold tabular-nums">{itemCount} item(s)</span>
+              <span className="font-semibold tabular-nums">{t('menu.itemsCount', { count: itemCount })}</span>
               <span className="mx-2 text-white/40">·</span>
               <span className="font-mono font-semibold tabular-nums">
                 {formatINR(subtotalPaise)}
               </span>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fb923c]">
-              View Cart &amp; Checkout →
+              {t('menu.checkout')} →
             </span>
           </Link>
         </div>
@@ -566,8 +580,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       <Modal
         isOpen={Boolean(customTarget)}
         onClose={() => setCustomTarget(null)}
-        title={customTarget?.name || 'Customize dish'}
-        description={customTarget?.description || 'Choose your preferred options and quantity.'}
+        title={customTarget ? localizedField(customTarget.name, customTarget.translations, locale, 'name') : t('menu.customize')}
+        description={customTarget ? localizedField(customTarget.description, customTarget.translations, locale, 'description') || t('menu.chooseOptions') : t('menu.chooseOptions')}
       >
         {customTarget && (
           <div className="space-y-5">
@@ -585,10 +599,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 <div key={groupName} className="space-y-2">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
-                      {groupName}
+                      {localizedField(groupName, options[0]?.translations, locale, 'groupName')}
                     </p>
                     <Badge tone={isRequired ? 'accent' : 'neutral'}>
-                      {isRequired ? 'Required' : 'Optional'}
+                      {isRequired ? t('common.required') : t('menu.optional')}
                     </Badge>
                   </div>
                   <div className="space-y-1.5">
@@ -619,14 +633,14 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                             >
                               {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                             </span>
-                            <span>{opt.name}</span>
+                            <span>{localizedField(opt.name, opt.translations, locale, 'name')}</span>
                           </span>
                           <span className="font-mono text-xs tabular-nums text-[#525252]">
                             {opt.priceDeltaPaise > 0
                               ? `+${formatINR(opt.priceDeltaPaise)}`
                               : opt.priceDeltaPaise < 0
                               ? formatINR(opt.priceDeltaPaise)
-                              : 'Included'}
+                              : t('menu.included')}
                           </span>
                         </button>
                       );
@@ -641,13 +655,13 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 htmlFor="item-special-notes"
                 className="block text-xs font-medium text-[#525252]"
               >
-                Dish instructions (optional)
+                {t('menu.notes')}
               </label>
               <input
                 id="item-special-notes"
                 value={customNotes}
                 onChange={(e) => setCustomNotes(e.target.value)}
-                placeholder="e.g. Less spicy, no onions"
+                placeholder={t('menu.notesPlaceholder')}
                 maxLength={250}
                 className="h-10 w-full rounded-lg border border-[#171717]/15 px-3 text-sm"
               />
@@ -657,7 +671,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
               <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
                 <button
                   type="button"
-                  aria-label="Decrease quantity"
+                  aria-label={t('common.decrease', { item: t('common.quantity') })}
                   onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
                   className="flex h-10 w-10 items-center justify-center text-[#171717]"
                 >
@@ -668,7 +682,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 </span>
                 <button
                   type="button"
-                  aria-label="Increase quantity"
+                  aria-label={t('common.increase', { item: t('common.quantity') })}
                   onClick={() => setCustomQty((q) => Math.min(50, q + 1))}
                   className="flex h-10 w-10 items-center justify-center text-[#171717]"
                 >
@@ -677,7 +691,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
               </div>
 
               <Button onClick={handleAddCustomized} className="flex-1 min-h-11">
-                Add · {formatINR(customUnitPricePaise * customQty)}
+                {t('menu.add')} · {formatINR(customUnitPricePaise * customQty)}
               </Button>
             </div>
           </div>
