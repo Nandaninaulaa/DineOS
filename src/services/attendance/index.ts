@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { ActiveMembershipContext } from '@/lib/auth/session';
-import { updateBreakIntervals } from './logic';
+import { canAccessAttendance, canClockOut, canReviewAttendance, updateBreakIntervals, validateCorrectionTimes } from './logic';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import type { DbRestaurantRow, DbRestaurantMemberRow } from '@/types/database';
@@ -48,7 +48,7 @@ function mapAttendance(row: AttendanceRow) {
 
 export async function listAttendance(actor: ActiveMembershipContext) {
   const db = requireSupabaseDb();
-  const isManager = actor.role === 'OWNER' || actor.role === 'MANAGER';
+  const isManager = canReviewAttendance(actor.role);
   const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
   let query = db.from('staff_attendance').select('*')
     .eq('restaurant_id', actor.restaurantId)
@@ -56,7 +56,8 @@ export async function listAttendance(actor: ActiveMembershipContext) {
     .order('clock_in_at', { ascending: false });
   if (!isManager) query = query.eq('member_id', actor.memberId);
 
-  const rows = unwrapList(await query.returns<AttendanceRow[]>(), 'listStaffAttendance');
+  const rows = unwrapList(await query.returns<AttendanceRow[]>(), 'listStaffAttendance')
+    .filter((row) => canAccessAttendance(actor.role, actor.restaurantId, actor.memberId, row));
   const memberIds = Array.from(new Set(rows.map((row) => row.member_id)));
   const members = memberIds.length
     ? unwrapList(await db.from('restaurant_members')
@@ -132,7 +133,7 @@ export async function recordAttendanceEvent(
   if (!active) throw new DomainError('You do not have an active clock-in.', 409);
 
   if (action === 'clock-out') {
-    if (active.breaks.some((item) => !item.endedAt)) {
+    if (!canClockOut(active.breaks)) {
       throw new DomainError('End your active break before clocking out.', 409);
     }
     const row = unwrapMaybe(await db.from('staff_attendance').update({
@@ -170,7 +171,7 @@ export async function correctAttendance(
   attendanceId: string,
   rawInput: unknown
 ) {
-  if (actor.role !== 'OWNER' && actor.role !== 'MANAGER') {
+  if (!canReviewAttendance(actor.role)) {
     throw new DomainError('Only owners and managers can correct attendance.', 403);
   }
   if (!rawInput || typeof rawInput !== 'object') throw new DomainError('Correction details are required.', 400);
@@ -188,7 +189,7 @@ export async function correctAttendance(
   const clockInAt = input.clockInAt === undefined ? before.clock_in_at : iso(input.clockInAt, 'clock-in');
   const clockOutAt = input.clockOutAt === undefined || input.clockOutAt === null
     ? null : iso(input.clockOutAt, 'clock-out');
-  if (clockOutAt && Date.parse(clockOutAt) < Date.parse(clockInAt)) {
+  if (!validateCorrectionTimes(clockInAt, clockOutAt)) {
     throw new DomainError('Clock-out must be at or after clock-in.', 400);
   }
   if (clockOutAt && before.breaks.some((item) => !item.endedAt)) {
