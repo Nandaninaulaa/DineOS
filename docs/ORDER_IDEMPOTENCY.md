@@ -10,7 +10,7 @@ DineOS enforces transactional idempotency on `POST /api/customer/orders` (`place
 4. Double taps, network timeouts, or browser refreshes before confirmation reuse the exact same pending key; changing cart items, instructions, or payment method generates a new key.
 5. Once `POST /api/customer/orders` returns success (`201` on creation or `200` on replay), the pending key is cleared and the cart is emptied.
 
-## Server & Database Guarantees (`00005_order_submission_idempotency.sql`)
+## Server & Database Guarantees (`00006_order_submission_idempotency.sql`)
 
 - **Strict tenant & actor scoping:** Both `public.order_idempotency_keys` (`uq_order_idempotency_scope`) and `public.orders` (`uq_orders_restaurant_session_actor_idempotency`) enforce uniqueness on `(restaurant_id, table_session_id, actor_key, idempotency_key)` where `actor_key` is `customer:<uuid>`, `guest:<guest_session_id>`, or `session:<table_session_id>`, allowing distinct customers or guests sharing the same table session to submit independent orders even if they send identical keys.
 - **Canonical payload verification:** `payload_hash` (SHA-256 of canonical order details) prevents reusing an idempotency key with materially different items, quantities, instructions, or payment method (`409 Conflict`).
@@ -22,4 +22,4 @@ DineOS enforces transactional idempotency on `POST /api/customer/orders` (`place
 
 ## Migration Notes
 
-Apply `supabase/migrations/00005_order_submission_idempotency.sql` via `supabase db push` or your Supabase SQL migration pipeline before deploying.
+Apply `supabase/migrations/00006_order_submission_idempotency.sql` via `supabase db push` or your Supabase SQL migration pipeline before deploying.

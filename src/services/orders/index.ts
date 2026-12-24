@@ -39,6 +39,7 @@ import {
   type PaymentStatus,
 } from '@/services/orders/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
+import { estimateOrderPreparation } from '@/services/orders/preparation-estimate';
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
@@ -567,6 +568,33 @@ export async function getCustomerOrderDetail(
     ),
   ]);
 
+  // Only access preparation settings after authenticating this order's owner.
+  // The menu query is restricted to this order's restaurant and item IDs.
+  const currentItemIds = [...new Set(itemRows.map((row) => row.menu_item_id).filter((id): id is string => Boolean(id)))];
+  const preparationRows = currentItemIds.length > 0
+    ? unwrapList(
+        await db.from('menu_items').select('id, prep_time_minutes')
+          .eq('restaurant_id', o.restaurantId)
+          .in('id', currentItemIds)
+          .returns<Array<Pick<DbMenuItemRow, 'id' | 'prep_time_minutes'>>>(),
+        'getCustomerOrderPrepSettings'
+      )
+    : [];
+  const prepByItem = new Map(preparationRows.map((item) => [item.id, item.prep_time_minutes]));
+  const preparationEstimate = estimateOrderPreparation({
+    status: o.status,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+    history: historyRows.map((event) => ({
+      newStatus: event.new_status,
+      changedAt: event.changed_at,
+    })),
+    itemPrepMinutes: itemRows.map((item) => (
+      item.menu_item_id ? prepByItem.get(item.menu_item_id) : undefined
+    )),
+    asOfMs: Date.now(),
+  });
+
   return {
     id: o.id,
     restaurantId: o.restaurantId,
@@ -590,6 +618,7 @@ export async function getCustomerOrderDetail(
     specialInstructions: o.specialInstructions,
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
+    preparationEstimate,
     items: itemRows.map(mapOrderItem),
     history: historyRows.map(mapOrderStatusHistory),
     payments: paymentRows.map((p) => ({

@@ -1,3 +1,5 @@
+import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'REVOKED';
@@ -161,6 +163,7 @@ export interface DbRestaurantRow {
   tax_config: TaxConfig;
   payment_config: PaymentConfig;
   ordering_preferences: OrderingPreferences;
+  language_config?: LanguageConfig | null;
   onboarding_progress: OnboardingProgress;
   order_sequence: number;
   is_active: boolean;
@@ -253,6 +256,7 @@ export interface DbTableSessionParticipantRow {
 }
 
 export interface DbMenuCategoryRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   name: string;
@@ -265,6 +269,7 @@ export interface DbMenuCategoryRow {
 }
 
 export interface DbMenuItemRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   category_id: string;
@@ -283,6 +288,7 @@ export interface DbMenuItemRow {
 }
 
 export interface DbMenuItemCustomizationRow {
+  translations?: MenuTranslations | null;
   id: string;
   restaurant_id: string;
   menu_item_id: string;
@@ -602,6 +608,7 @@ export interface RestaurantModel {
   taxConfig: TaxConfig;
   paymentConfig: PaymentConfig;
   orderingPreferences: OrderingPreferences;
+  languageConfig?: LanguageConfig;
   onboardingProgress: OnboardingProgress;
   orderSequence: number;
   isActive: boolean;
@@ -694,6 +701,7 @@ export interface TableSessionParticipantModel {
 }
 
 export interface MenuCategoryModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   name: string;
@@ -706,6 +714,7 @@ export interface MenuCategoryModel {
 }
 
 export interface MenuItemModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   categoryId: string;
@@ -724,6 +733,7 @@ export interface MenuItemModel {
 }
 
 export interface MenuItemCustomizationModel {
+  translations?: MenuTranslations;
   id: string;
   restaurantId: string;
   menuItemId: string;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Banknote, Minus, Plus, ShoppingBag, Smartphone, Trash2 } from 'lucide-react';
@@ -8,6 +8,8 @@ import type { CustomerContextPayload } from '@/components/customer/CustomerShell
 import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { useCart } from '@/contexts/CartContext';
+import { useLocale } from '@/contexts/LocaleContext';
+import { localizedField } from '@/lib/i18n/locales';
 import { formatINR } from '@/lib/utils';
 import {
   calculateOrderPricing,
@@ -52,12 +54,15 @@ export default function CustomerCartPage() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, clearCart, subtotalPaise } = useCart();
   const { toast } = useToast();
+  const { locale, t } = useLocale();
 
   const [loading, setLoading] = useState(true);
   const [ctx, setCtx] = useState<CustomerContextPayload | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submitErrorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     fetch('/api/customer/context', { cache: 'no-store' })
@@ -73,20 +78,20 @@ export default function CustomerCartPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <Spinner label="Loading your cart..." />;
+  if (loading) return <Spinner label={t('cart.loading')} />;
 
   if (!ctx?.dining) {
     return (
       <EmptyState
         icon={<ShoppingBag className="h-8 w-8" strokeWidth={1.5} />}
-        title="No active table session"
-        subtitle="Scan your table QR code before placing an order."
+        title={t('cart.noSession')}
+        subtitle={t('cart.scanCode')}
         action={
           <Link
             href="/customer"
             className="inline-flex min-h-10 items-center rounded-lg bg-[#c2410c] px-4 text-xs font-medium text-white"
           >
-            Back to dining home
+            {t('menu.backHome')}
           </Link>
         }
       />
@@ -97,14 +102,14 @@ export default function CustomerCartPage() {
     return (
       <EmptyState
         icon={<ShoppingBag className="h-8 w-8" strokeWidth={1.5} />}
-        title="Your cart is empty"
-        subtitle="Add dishes from the menu to send an order to the kitchen."
+        title={t('cart.empty')}
+        subtitle={t('cart.emptyDescription')}
         action={
           <Link
             href="/customer/menu"
             className="inline-flex min-h-10 items-center rounded-lg bg-[#c2410c] px-4 text-xs font-medium text-white"
           >
-            Browse menu
+            {t('common.browseMenu')}
           </Link>
         }
       />
@@ -129,6 +134,7 @@ export default function CustomerCartPage() {
     e.preventDefault();
     if (!ctx?.dining || submitting) return;
     const sessionId = ctx.dining.session.id;
+    setSubmitError('');
     setSubmitting(true);
     try {
       const payload = {
@@ -157,7 +163,10 @@ export default function CustomerCartPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not place order', kind: 'error' });
+        const message = json.error || 'Could not place order';
+        setSubmitError(message);
+        toast({ title: message, kind: 'error' });
+        requestAnimationFrame(() => submitErrorRef.current?.focus());
         return;
       }
       clearPendingSubmissionKey(sessionId);
@@ -170,7 +179,10 @@ export default function CustomerCartPage() {
       });
       router.push(`/customer/orders/${json.order.id}`);
     } catch {
-      toast({ title: 'Network error placing order. Retry safely without duplicating your order.', kind: 'error' });
+      const networkMessage = 'Network error placing order. Retry safely without duplicating your order.';
+      setSubmitError(networkMessage);
+      toast({ title: networkMessage, kind: 'error' });
+      requestAnimationFrame(() => submitErrorRef.current?.focus());
     } finally {
       setSubmitting(false);
     }
@@ -185,16 +197,16 @@ export default function CustomerCartPage() {
             className="inline-flex items-center gap-1 text-xs font-medium text-[#c2410c] hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Back to menu
+            {t('cart.backToMenu')}
           </Link>
           <h1 className="mt-1 text-2xl font-medium tracking-tight text-[#1f1b16]">
-            Review your order
+            {t('cart.review')}
           </h1>
           <p className="text-xs text-[#5e554a]">
-            {ctx.dining.restaurant.name} · Table {ctx.dining.table.tableNumber}
+            {ctx.dining.restaurant.name} · {t('common.table', { number: ctx.dining.table.tableNumber })}
           </p>
         </div>
-        <Badge tone="accent">{items.reduce((s, i) => s + i.quantity, 0)} items</Badge>
+        <Badge tone="accent">{t('cart.itemsCount', { count: items.reduce((s, i) => s + i.quantity, 0) })}</Badge>
       </div>
 
       <form onSubmit={handlePlaceOrder} className="grid gap-6 lg:grid-cols-12">
@@ -207,19 +219,19 @@ export default function CustomerCartPage() {
               return (
                 <div key={item.id} className="p-4 flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-semibold text-[#171717]">{item.menuItem.name}</p>
+                    <p className="text-sm font-semibold text-[#171717]">{localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name')}</p>
                     {item.customizations.length > 0 && (
                       <p className="text-xs text-[#525252]">
                         {item.customizations
-                          .map((c) => `${c.groupName}: ${c.name}`)
+                          .map((c) => `${localizedField(c.groupName, c.translations, locale, 'groupName')}: ${localizedField(c.name, c.translations, locale, 'name')}`)
                           .join(' · ')}
                       </p>
                     )}
                     {item.notes && (
-                      <p className="text-xs text-[#c2410c]">Note: {item.notes}</p>
+                      <p className="text-xs text-[#c2410c]">{t('common.note')}: {item.notes}</p>
                     )}
                     <p className="font-mono text-xs tabular-nums text-[#737373]">
-                      {formatINR(unitPaise)} each
+                      {formatINR(unitPaise)} {t('common.each')}
                     </p>
                   </div>
 
@@ -228,32 +240,32 @@ export default function CustomerCartPage() {
                       {formatINR(unitPaise * item.quantity)}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
+                      <div role="group" aria-label={`Quantity of ${item.menuItem.name}`} className="inline-flex items-center rounded-lg border border-[#171717]/15">
                         <button
                           type="button"
-                          aria-label={`Decrease ${item.menuItem.name}`}
+                          aria-label={t('common.decrease', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
-                        <span className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
+                        <span role="status" aria-label={`Quantity of ${item.menuItem.name}`} className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
                           {item.quantity}
                         </span>
                         <button
                           type="button"
-                          aria-label={`Increase ${item.menuItem.name}`}
+                          aria-label={t('common.increase', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                           onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
                       </div>
                       <button
                         type="button"
-                        aria-label={`Remove ${item.menuItem.name}`}
+                        aria-label={t('common.remove', { item: localizedField(item.menuItem.name, item.menuItem.translations, locale, 'name') })}
                         onClick={() => removeItem(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#737373] hover:bg-red-50 hover:text-[#dc2626]"
+                        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#525252] hover:bg-red-50 hover:text-[#b91c1c]"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
@@ -269,7 +281,7 @@ export default function CustomerCartPage() {
               htmlFor="order-special-instructions"
               className="block text-xs font-medium text-[#525252]"
             >
-              Kitchen / table instructions (optional)
+              {t('cart.instructions')}
             </label>
             <textarea
               id="order-special-instructions"
@@ -277,7 +289,7 @@ export default function CustomerCartPage() {
               maxLength={500}
               value={specialInstructions}
               onChange={(e) => setSpecialInstructions(e.target.value)}
-              placeholder="Allergies, cutlery requests, or serving sequence..."
+              placeholder={t('cart.instructionsPlaceholder')}
               className="w-full rounded-lg border border-[#171717]/15 p-3 text-sm text-[#171717] placeholder:text-[#737373] focus:border-[#c2410c] focus:outline-none"
             />
           </Card>
@@ -285,11 +297,12 @@ export default function CustomerCartPage() {
 
         <div className="lg:col-span-5 space-y-4">
           <Card className="p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-[#171717]">Preferred payment method</h2>
-            <div className="grid gap-2.5">
+            <h2 className="text-sm font-semibold text-[#171717]">{t('cart.payment')}</h2>
+            <div role="group" aria-label="Select payment method" className="grid gap-2.5">
               {allowCash && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'CASH'}
                   onClick={() => setPaymentMethod('CASH')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'CASH'
@@ -299,14 +312,15 @@ export default function CustomerCartPage() {
                 >
                   <span className="flex items-center gap-2.5 font-medium">
                     <Banknote className="h-4 w-4 text-[#c2410c]" strokeWidth={1.75} />
-                    Pay Cash at Table
+                    {t('cart.cash')}
                   </span>
-                  <span className="text-[11px] text-[#737373]">Waiter confirms</span>
+                  <span className="text-[11px] text-[#737373]">{t('cart.cashHint')}</span>
                 </button>
               )}
               {allowOnline && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'UPI'}
                   onClick={() => setPaymentMethod('UPI')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'UPI'
@@ -316,31 +330,30 @@ export default function CustomerCartPage() {
                 >
                   <span className="flex items-center gap-2.5 font-medium">
                     <Smartphone className="h-4 w-4 text-[#c2410c]" strokeWidth={1.75} />
-                    UPI / Online Checkout
+                    {t('cart.online')}
                   </span>
-                  <span className="text-[11px] text-[#737373]">Pending settlement</span>
+                  <span className="text-[11px] text-[#737373]">{t('cart.onlineHint')}</span>
                 </button>
               )}
             </div>
             <p className="text-[11px] text-[#737373]">
-              Orders start with payment status <span className="font-mono">PENDING</span> until
-              cash collection is confirmed by floor staff or settled via Razorpay UPI checkout.
+              {t('cart.paymentHint')}
             </p>
           </Card>
 
           <Card className="p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-[#171717]">Bill summary</h2>
+            <h2 className="text-sm font-semibold text-[#171717]">{t('cart.billSummary')}</h2>
             <div className="space-y-2 text-xs text-[#525252]">
               <div className="flex justify-between">
-                <span>Item subtotal</span>
+                <span>{t('cart.itemSubtotal')}</span>
                 <span className="font-mono tabular-nums text-[#171717]">
                   {formatINR(subtotalPaise)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>
-                  Tax ({taxConfig.taxRatePercent}%
-                  {taxConfig.pricesIncludeTax ? ' incl.' : ''})
+                  {t('common.tax')} ({taxConfig.taxRatePercent}%
+                  {taxConfig.pricesIncludeTax ? ` ${t('cart.taxIncluded')}` : ''})
                 </span>
                 <span className="font-mono tabular-nums text-[#171717]">
                   {formatINR(pricing.taxAmountPaise)}
@@ -348,25 +361,31 @@ export default function CustomerCartPage() {
               </div>
               {pricing.serviceChargePaise > 0 && (
                 <div className="flex justify-between">
-                  <span>Service charge ({taxConfig.serviceChargePercent}%)</span>
+                  <span>{t('common.serviceCharge')} ({taxConfig.serviceChargePercent}%)</span>
                   <span className="font-mono tabular-nums text-[#171717]">
                     {formatINR(pricing.serviceChargePaise)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between border-t border-[#171717]/8 pt-2.5 text-sm font-semibold text-[#171717]">
-                <span>Total (server-verified)</span>
+                <span>{t('cart.totalVerified')}</span>
                 <span className="font-mono tabular-nums">{formatINR(pricing.totalAmountPaise)}</span>
               </div>
             </div>
 
+            {submitError && (
+              <p ref={submitErrorRef} id="cart-submit-error" role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                {submitError}
+              </p>
+            )}
             <Button
               type="submit"
               loading={submitting}
+              aria-describedby={submitError ? 'cart-submit-error' : undefined}
               disabled={!allowCash && !allowOnline}
               className="w-full min-h-11 mt-2"
             >
-              Place order · {formatINR(pricing.totalAmountPaise)}
+              {t('cart.placeOrder', { amount: formatINR(pricing.totalAmountPaise) })}
             </Button>
           </Card>
         </div>
