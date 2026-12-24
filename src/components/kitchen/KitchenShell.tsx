@@ -31,6 +31,7 @@ export function KitchenShell({
   const navItems = [
     { href: '/kitchen', label: 'Live Queue', icon: LayoutGrid },
     { href: '/kitchen/history', label: 'Ticket History', icon: History },
+    { href: '/notification-preferences', label: 'Notifications', icon: History },
   ];
 
   return (

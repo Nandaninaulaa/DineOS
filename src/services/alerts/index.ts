@@ -94,16 +94,21 @@ export async function createOrTouchAlert(params: {
     throw new DomainError('Could not record alert.', 500);
   }
 
-  if (['LOW_STOCK', 'PAYMENT_FAILED', 'CUSTOMER_FEEDBACK', 'BILL_REQUEST'].includes(params.type)) {
-    await notifyRestaurantStaff({
-      restaurantId: params.restaurantId,
-      roles: params.type === 'BILL_REQUEST' ? ['OWNER', 'MANAGER', 'WAITER'] : ['OWNER', 'MANAGER'],
-      type: params.type,
-      title: params.title,
-      body: params.description,
-      link: '/admin/alerts',
-    }).catch(() => undefined);
-  }
+  const recipients: Record<FloorAlertType, Array<'OWNER' | 'MANAGER' | 'KITCHEN' | 'WAITER'>> = {
+    NEW_ORDER: ['KITCHEN', 'WAITER', 'OWNER', 'MANAGER'],
+    ORDER_READY: ['WAITER', 'OWNER', 'MANAGER'],
+    CALL_WAITER: ['WAITER', 'OWNER', 'MANAGER'],
+    BILL_REQUEST: ['WAITER', 'OWNER', 'MANAGER'],
+    LOW_STOCK: ['KITCHEN', 'OWNER', 'MANAGER'],
+    PAYMENT_FAILED: ['OWNER', 'MANAGER', 'WAITER'],
+    ORDER_DELAYED: ['KITCHEN', 'WAITER', 'OWNER', 'MANAGER'],
+    CUSTOMER_FEEDBACK: ['OWNER', 'MANAGER'],
+  };
+  await notifyRestaurantStaff({
+    restaurantId: params.restaurantId, roles: recipients[params.type], type: params.type,
+    title: params.title, body: params.description,
+    link: '/admin/alerts', roleLinks: { KITCHEN: '/kitchen', WAITER: '/staff' },
+  }).catch(() => undefined);
 
   return { alert: mapAlert(created), deduplicated: false };
 }
