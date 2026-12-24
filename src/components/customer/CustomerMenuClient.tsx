@@ -521,7 +521,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                             onClick={() =>
                               updateQuantity(simpleCart.cartId, simpleCart.quantity + 1)
                             }
-                            className="flex h-9 w-9 items-center justify-center text-[#c2410c]"
+                            className="flex min-h-11 min-w-11 items-center justify-center text-[#c2410c]"
                           >
                             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
                           </button>
@@ -689,7 +689,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   type="button"
                   aria-label="Increase quantity"
                   onClick={() => setCustomQty((q) => Math.min(50, q + 1))}
-                  className="flex h-10 w-10 items-center justify-center text-[#171717]"
+                  className="flex min-h-11 min-w-11 items-center justify-center text-[#171717]"
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
                 </button>
