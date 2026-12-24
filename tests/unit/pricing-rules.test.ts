@@ -44,6 +44,20 @@ describe('calculateConfigurableOrderPricing', () => {
     expect(result.pricingSnapshot.discount?.id).toBe('active');
   });
 
+  it('limits targeted discounts to matching lines only', () => {
+    const mixedLines = [
+      ...lines,
+      { basePricePaise: 5000, customizations: [], quantity: 1, menuItemId: '00000000-0000-4000-8000-000000000003', categoryId: '00000000-0000-4000-8000-000000000004' },
+    ];
+    const result = calculateConfigurableOrderPricing({
+      ...base,
+      lines: mixedLines,
+      taxConfig: { ...base.taxConfig, serviceChargePercent: 0, discountRules: [rule({ menuItemIds: [lines[0].menuItemId!] })] },
+    });
+    expect(result.subtotalPaise).toBe(15000);
+    expect(result.discountAmountPaise).toBe(1000);
+  });
+
   it('supports item/category and signed-in customer eligibility', () => {
     const itemRule = rule({ menuItemIds: ['other-item'] });
     const categoryRule = rule({ id: 'category', categoryIds: [lines[0].categoryId!] });
