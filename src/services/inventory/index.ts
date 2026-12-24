@@ -181,6 +181,7 @@ export async function listInventoryOverview(restaurantId: string) {
           ingredientName: ing?.name ?? 'Ingredient',
           unit: ing?.unit ?? '',
           movementType: mv.movementType,
+          wastageReason: mvRow.wastage_reason ?? null,
           quantityDelta: mv.quantityDelta,
           balanceAfter: mv.balanceAfter,
           notes: mv.notes,
