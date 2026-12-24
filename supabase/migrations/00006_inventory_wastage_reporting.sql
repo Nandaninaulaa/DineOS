@@ -8,8 +8,11 @@ ALTER TABLE public.stock_movements
 
 -- Preserve the ingredient unit and cost as they were when the movement occurred.
 UPDATE public.stock_movements AS movement
-SET unit_snapshot = ingredient.unit,
-    cost_per_unit_paise_snapshot = ingredient.cost_per_unit_paise
+SET unit_snapshot = COALESCE(movement.unit_snapshot, ingredient.unit),
+    cost_per_unit_paise_snapshot = COALESCE(
+      movement.cost_per_unit_paise_snapshot,
+      ingredient.cost_per_unit_paise
+    )
 FROM public.ingredients AS ingredient
 WHERE ingredient.id = movement.ingredient_id
   AND (movement.unit_snapshot IS NULL OR movement.cost_per_unit_paise_snapshot IS NULL);
