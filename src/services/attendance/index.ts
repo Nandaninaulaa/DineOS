@@ -187,8 +187,9 @@ export async function correctAttendance(
   if (!before) throw new DomainError('Attendance record not found.', 404);
 
   const clockInAt = input.clockInAt === undefined ? before.clock_in_at : iso(input.clockInAt, 'clock-in');
-  const clockOutAt = input.clockOutAt === undefined || input.clockOutAt === null
-    ? null : iso(input.clockOutAt, 'clock-out');
+  const clockOutAt = input.clockOutAt === undefined
+    ? before.clock_out_at
+    : input.clockOutAt === null ? null : iso(input.clockOutAt, 'clock-out');
   if (!validateCorrectionTimes(clockInAt, clockOutAt)) {
     throw new DomainError('Clock-out must be at or after clock-in.', 400);
   }
