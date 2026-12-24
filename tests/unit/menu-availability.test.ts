@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { getMenuAvailability, isWithinAvailabilitySchedule, validateAvailabilitySchedule } from '../../src/services/menu/availability';
 import { availabilityScheduleSchema } from '../../src/lib/validations/schemas';
 
 const monday = { day: 0 as const, start: '09:00', end: '12:00' };
 const at = (iso: string) => new Date(iso);
+describe('scheduled availability database guard', () => {
+  it('uses the actual trigger execution instant, not transaction start time', () => {
+    const migration = readFileSync(
+      'supabase/migrations/00007_scheduled_menu_availability.sql',
+      'utf8'
+    );
+    expect(migration).toContain('p_at timestamptz DEFAULT clock_timestamp()');
+    expect(migration).toContain(
+      'public.menu_item_in_service_window(dish.availability_windows, dish.timezone, clock_timestamp())'
+    );
+    expect(migration).not.toContain('DEFAULT transaction_timestamp()');
+  });
+});
+
 describe('menu service schedule', () => {
   it('treats null as unrestricted and rejects empty/invalid schedules', () => {
     expect(validateAvailabilitySchedule(null)).toEqual({ valid: true, schedule: null });
