@@ -141,6 +141,8 @@ export async function updateRestaurantSettings(
           cgstPercent: input.taxConfig.cgstPercent,
           sgstPercent: input.taxConfig.sgstPercent,
           pricesIncludeTax: Boolean(input.taxConfig.pricesIncludeTax),
+          serviceChargeApplyAfterDiscount: input.taxConfig.serviceChargeApplyAfterDiscount ?? true,
+          discountRules: input.taxConfig.discountRules ?? [],
         },
         payment_config: {
           allowCash: input.paymentConfig.allowCash,
