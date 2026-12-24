@@ -11,7 +11,7 @@ import { useCart } from '@/contexts/CartContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { localizedField } from '@/lib/i18n/locales';
 import { formatINR } from '@/lib/utils';
-import { calculateOrderPricing } from '@/services/orders/logic';
+import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 
 export default function CustomerCartPage() {
   const router = useRouter();
@@ -80,15 +80,11 @@ export default function CustomerCartPage() {
   }
 
   const taxConfig = ctx.dining.restaurant.taxConfig;
-  const pricing = calculateOrderPricing(
-    items.map((item) => ({
-      basePricePaise: item.menuItem.pricePaise,
-      customizations: item.customizations.map((c) => ({ priceDeltaPaise: c.priceDeltaPaise })),
-      quantity: item.quantity,
-    })),
+  const pricing = calculateConfigurableOrderPricing({
+    lines: items.map((item) => ({ basePricePaise: item.menuItem.pricePaise, customizations: item.customizations.map((c) => ({ priceDeltaPaise: c.priceDeltaPaise })), quantity: item.quantity, menuItemId: item.menuItem.id, categoryId: item.menuItem.categoryId })),
     taxConfig,
-    0
-  );
+    customerId: ctx.user?.id ?? null,
+  });
 
   const allowCash = ctx.dining.restaurant.paymentConfig.allowCash;
   const allowOnline = ctx.dining.restaurant.paymentConfig.allowOnline;
@@ -326,6 +322,7 @@ export default function CustomerCartPage() {
                 {submitError}
               </p>
             )}
+            <p className="text-[10px] text-[#737373]">Final charges are recalculated and validated by the server when you place the order.</p>
             <Button
               type="submit"
               loading={submitting}
