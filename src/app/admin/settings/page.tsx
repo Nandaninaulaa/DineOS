@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Badge, Button, Card, Input, Select, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { LOCALES, type Locale, type LanguageConfig } from '@/lib/i18n/locales';
 
 interface RestaurantSettingsPayload {
   id: string;
@@ -33,6 +34,7 @@ interface RestaurantSettingsPayload {
     razorpayKeyId?: string | null;
     razorpayKeySecretEncrypted?: string | null;
   };
+  languageConfig?: LanguageConfig;
   orderingPreferences: {
     autoAcceptOrders: boolean;
     allowGuestOrders: boolean;
@@ -95,6 +97,7 @@ export default function AdminSettingsPage() {
             razorpayKeySecret: razorpaySecretInput.trim() || undefined,
           },
           orderingPreferences: form.orderingPreferences,
+          languageConfig: form.languageConfig ?? { defaultLocale: 'en', supportedLocales: ['en'] },
         }),
       });
       const json = await res.json();
@@ -174,6 +177,51 @@ export default function AdminSettingsPage() {
               <option value="EUR">EUR</option>
             </Select>
           </div>
+        </Card>
+
+        <Card className="p-6 space-y-4">
+          <h2 className="text-base font-medium text-[#171717]">Customer dining languages</h2>
+          <p className="text-xs text-[#525252]">
+            Choose the languages offered to diners. English is the fallback for missing interface
+            messages; menu text falls back to the restaurant's original content. Prices, tax and
+            timezone never change when diners switch language.
+          </p>
+          <div className="flex flex-wrap gap-4">
+            {LOCALES.map((candidate) => {
+              const config = form.languageConfig ?? { defaultLocale: 'en' as Locale, supportedLocales: ['en' as Locale] };
+              const enabled = config.supportedLocales.includes(candidate);
+              return (
+                <label key={candidate} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" disabled={!canEdit || (enabled && config.supportedLocales.length === 1)}
+                    checked={enabled}
+                    onChange={(event) => {
+                      const supportedLocales = event.target.checked
+                        ? [...config.supportedLocales, candidate]
+                        : config.supportedLocales.filter((value) => value !== candidate);
+                      const defaultLocale = supportedLocales.includes(config.defaultLocale)
+                        ? config.defaultLocale : supportedLocales[0];
+                      setForm({ ...form, languageConfig: { defaultLocale, supportedLocales } });
+                    }}
+                  />
+                  {{ en: 'English', hi: 'हिन्दी', es: 'Español' }[candidate]}
+                </label>
+              );
+            })}
+          </div>
+          <label className="block space-y-1 text-sm">
+            <span>Default language</span>
+            <select disabled={!canEdit}
+              value={form.languageConfig?.defaultLocale ?? 'en'}
+              onChange={(e) => setForm({ ...form, languageConfig: {
+                defaultLocale: e.target.value as Locale,
+                supportedLocales: form.languageConfig?.supportedLocales ?? ['en'],
+              } })}
+              className="rounded-lg border border-[#171717]/15 bg-white px-3 py-2">
+              {(form.languageConfig?.supportedLocales ?? ['en']).map((candidate) => (
+                <option key={candidate} value={candidate}>{candidate.toUpperCase()}</option>
+              ))}
+            </select>
+          </label>
         </Card>
 
         <Card className="p-6 space-y-4">
