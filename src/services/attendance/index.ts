@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { ActiveMembershipContext } from '@/lib/auth/session';
+import { updateBreakIntervals } from './logic';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import type { DbRestaurantRow, DbRestaurantMemberRow } from '@/types/database';
@@ -144,14 +145,15 @@ export async function recordAttendanceEvent(
     return mapAttendance(row);
   }
 
-  const breaks = Array.isArray(active.breaks) ? [...active.breaks] : [];
-  const openIndex = breaks.findIndex((item) => !item.endedAt);
-  if (action === 'break-start') {
-    if (openIndex !== -1) throw new DomainError('A break is already active.', 409);
-    breaks.push({ startedAt: now, endedAt: null });
-  } else {
-    if (openIndex === -1) throw new DomainError('There is no active break to end.', 409);
-    breaks[openIndex] = { ...breaks[openIndex], endedAt: now };
+  let breaks: BreakInterval[];
+  try {
+    breaks = updateBreakIntervals(
+      Array.isArray(active.breaks) ? active.breaks : [],
+      action as 'break-start' | 'break-end',
+      now
+    );
+  } catch (error) {
+    throw new DomainError(error instanceof Error ? error.message : 'Invalid break transition.', 409);
   }
 
   const row = unwrapData(await db.from('staff_attendance').update({
