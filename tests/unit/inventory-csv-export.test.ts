@@ -19,6 +19,7 @@ const tables = vi.hoisted(() => ({
   inventory: [] as Row[],
   stock_movements: [] as Row[],
   profiles: [] as Row[],
+  rpc: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => {
@@ -76,6 +77,7 @@ vi.mock('@/lib/db', () => {
   return {
     requireSupabaseDb: () => ({
       from: (table: keyof typeof tables) => new Query(tables[table]),
+      rpc: tables.rpc,
     }),
     unwrapData: (r: { data: unknown }) => r.data,
     unwrapList: (r: { data: unknown[] | null }) => r.data ?? [],
@@ -84,7 +86,11 @@ vi.mock('@/lib/db', () => {
 
 vi.mock('@/services/alerts', () => ({ createOrTouchAlert: vi.fn() }));
 
-import { exportInventoryCsv, listInventoryWastageReport } from '@/services/inventory';
+import {
+  adjustIngredientStock,
+  exportInventoryCsv,
+  listInventoryWastageReport,
+} from '@/services/inventory';
 
 const ingredient = (over: Row): Row => ({
   id: 'ing-1',
@@ -116,6 +122,7 @@ const movement = (over: Row): Row => ({
 });
 
 beforeEach(() => {
+  tables.rpc.mockReset();
   tables.ingredients = [
     ingredient({}),
     ingredient({
@@ -215,6 +222,65 @@ describe('exportInventoryCsv tenant scoping', () => {
     await expect(
       exportInventoryCsv('rest-1', 'movements', { from: '21-12-2026' })
     ).rejects.toThrow('YYYY-MM-DD');
+  });
+});
+
+describe('adjustIngredientStock wastage path', () => {
+  it('uses the existing atomic stock RPC and returns its updated balance', async () => {
+    tables.rpc.mockResolvedValue({
+      data: {
+        ingredient: ingredient({}),
+        inventory: {
+          id: 'inv-1',
+          restaurant_id: 'rest-1',
+          ingredient_id: 'ing-1',
+          current_quantity: '6.500',
+          low_stock_threshold: '2.000',
+          updated_at: '2026-12-21T10:00:00.000Z',
+        },
+        nextQty: 6.5,
+        nextThreshold: 2,
+      },
+      error: null,
+    });
+
+    const actor = {
+      memberId: 'member-1',
+      restaurantId: 'rest-1',
+      restaurantSlug: 'test',
+      restaurantName: 'Test Restaurant',
+      userId: 'user-1',
+      fullName: 'Asha Manager',
+      email: null,
+      role: 'MANAGER' as const,
+      status: 'ACTIVE',
+      permissions: [],
+      authMethod: 'SUPABASE' as const,
+    };
+    const result = await adjustIngredientStock(
+      actor,
+      'ing-1',
+      {
+        movementType: 'WASTAGE',
+        quantityDelta: 1.5,
+        wastageReason: 'SPOILAGE',
+        notes: 'Spoiled during storage',
+      }
+    );
+
+    expect(tables.rpc).toHaveBeenCalledWith(
+      'rpc_adjust_inventory_stock_with_reason',
+      expect.objectContaining({
+        p_restaurant_id: 'rest-1',
+        p_ingredient_id: 'ing-1',
+        p_movement_type: 'WASTAGE',
+        p_quantity_delta: 1.5,
+        p_wastage_reason: 'SPOILAGE',
+        p_notes: 'Spoiled during storage',
+      })
+    );
+    expect(result.nextQty).toBe(6.5);
+    expect(result.inventory.currentQuantity).toBe('6.500');
   });
 });
 
