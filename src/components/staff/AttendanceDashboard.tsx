@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, Spinner } from '@/components/ui/primitives';
-import { calculateWorkedMinutes, restaurantDateKey } from '@/services/attendance/logic';
+import { calculateDailyWorkedMinutes, calculateWorkedMinutes } from '@/services/attendance/logic';
 
 type BreakInterval = { startedAt: string; endedAt: string | null };
 type AttendanceRecord = {
@@ -54,20 +54,22 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
   }, [refresh, toast]);
 
   const ownActive = records.find((record) => record.clockOutAt === null);
-  const visibleRecords = useMemo(() => records.filter((record) => {
-    const day = restaurantDateKey(record.clockInAt, timezone);
-    return day >= fromDate && day <= toDate;
-  }), [records, fromDate, toDate, timezone]);
-
-  const periodMinutes = visibleRecords.reduce((sum, record) => sum + workedMinutes(record), 0);
-  const daily = useMemo(() => {
+  const dailyMap = useMemo(() => {
     const grouped = new Map<string, number>();
-    visibleRecords.forEach((record) => {
-      const day = restaurantDateKey(record.clockInAt, timezone);
-      grouped.set(day, (grouped.get(day) || 0) + workedMinutes(record));
+    records.forEach((record) => {
+      calculateDailyWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks, timezone)
+        .forEach((minutes, day) => grouped.set(day, (grouped.get(day) || 0) + minutes));
     });
-    return Array.from(grouped.entries()).sort(([a], [b]) => b.localeCompare(a));
-  }, [visibleRecords, timezone]);
+    return grouped;
+  }, [records, timezone]);
+  const daily = Array.from(dailyMap.entries())
+    .filter(([day]) => day >= fromDate && day <= toDate)
+    .sort(([a], [b]) => b.localeCompare(a));
+  const periodMinutes = daily.reduce((sum, [, minutes]) => sum + minutes, 0);
+  const visibleRecords = records.filter((record) =>
+    Array.from(calculateDailyWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks, timezone).keys())
+      .some((day) => day >= fromDate && day <= toDate)
+  );
 
   const submitAction = async (action: 'clock-in' | 'clock-out' | 'break-start' | 'break-end') => {
     setBusy(true);
