@@ -62,6 +62,7 @@ For bugs and feature ideas, use the GitHub issue templates. For code changes, op
 - [Architecture guide](./docs/ARCHITECTURE.md)
 - [Supplier and purchase-order guide](./docs/PROCUREMENT.md)
 - [Reservations and waitlist](./docs/RESERVATIONS.md)
+- [Staff scheduling](./docs/STAFF_SCHEDULING.md)
 
 ## Project status
 
