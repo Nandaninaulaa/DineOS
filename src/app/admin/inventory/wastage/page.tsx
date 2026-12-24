@@ -87,8 +87,9 @@ export default function InventoryWastagePage() {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    const query = params.toString();
     const response = await fetch(
-      `/api/admin/inventory/wastage${params.size ? `?${params.toString()}` : ''}`,
+      `/api/admin/inventory/wastage${query ? `?${query}` : ''}`,
       { cache: 'no-store' }
     );
     const json = await response.json();
