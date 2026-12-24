@@ -12,10 +12,9 @@ read or rewritten.
 
 ## Deploy
 
-Apply migrations in sequence before deploying this feature. Another pending
-PR introduces migration `00005_order_submission_idempotency.sql`; this feature's
-migrations are numbered `00006_recipe_cost_analysis.sql` and
-`00007_menu_cost_target.sql` to avoid a version collision. The latter only adds
+Apply migration `00005_order_submission_idempotency.sql` from PR #53 before
+this feature's `00006_menu_cost_target.sql`. This feature adds only the latter
+migration, which adds
 `restaurants.ingredient_cost_target_percent` with a default of **35.00**.
 This is an initial configurable warning target, **not a universal industry
 benchmark**. Only restaurant owners with SETTINGS_MANAGE permission can edit
