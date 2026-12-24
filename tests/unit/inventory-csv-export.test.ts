@@ -76,7 +76,8 @@ vi.mock('@/lib/db', () => {
 
   return {
     requireSupabaseDb: () => ({
-      from: (table: keyof typeof tables) => new Query(tables[table]),
+      from: (table: 'ingredients' | 'inventory' | 'stock_movements' | 'profiles') =>
+        new Query(tables[table]),
       rpc: tables.rpc,
     }),
     unwrapData: (r: { data: unknown }) => r.data,
