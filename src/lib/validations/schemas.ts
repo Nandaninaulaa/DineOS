@@ -58,6 +58,9 @@ export const restaurantSettingsSchema = z.object({
     }).refine(rule => rule.type !== 'PERCENTAGE' || rule.value <= 100, {
       message: 'Percentage discounts cannot exceed 100%',
       path: ['value'],
+    }).refine(rule => rule.type !== 'FIXED' || Number.isInteger(rule.value), {
+      message: 'Fixed discounts must be whole paise',
+      path: ['value'],
     }).refine(rule => !rule.startsAt || !rule.endsAt || new Date(rule.endsAt) > new Date(rule.startsAt), {
       message: 'Discount end time must be after its start time',
       path: ['endsAt'],
