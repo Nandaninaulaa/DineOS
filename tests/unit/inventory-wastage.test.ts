@@ -37,8 +37,11 @@ describe('inventory wastage reporting', () => {
     ]);
 
     expect(report.totals.eventCount).toBe(3);
-    expect(report.totals.quantity).toBe(3.75);
-    expect(report.totals.estimatedCostPaise).toBe(55000);
+    expect(report.totals.quantityByUnit).toEqual([
+      { unit: 'kg', quantity: 1.75 },
+      { unit: 'l', quantity: 2 },
+    ]);
+    expect(report.totals.estimatedCostPaise).toBe(68000);
     expect(report.byIngredient).toHaveLength(2);
     expect(report.byIngredient[0]).toMatchObject({
       key: 'ingredient-milk',
@@ -48,14 +51,14 @@ describe('inventory wastage reporting', () => {
     expect(report.byReason).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          key: 'SPOILAGE',
-          label: 'Spoilage',
+          key: 'SPOILAGE:kg',
+          label: 'Spoilage (kg)',
           quantity: 1.75,
           estimatedCostPaise: 56000,
         }),
         expect.objectContaining({
-          key: 'EXPIRY',
-          label: 'Expiry',
+          key: 'EXPIRY:l',
+          label: 'Expiry (l)',
           quantity: 2,
           estimatedCostPaise: 12000,
         }),
