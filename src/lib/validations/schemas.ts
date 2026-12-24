@@ -247,12 +247,34 @@ export const createIngredientSchema = z.object({
   lowStockThreshold: z.coerce.number().min(0).default(0),
 });
 
-export const adjustStockSchema = z.object({
-  movementType: z.enum(['RESTOCK', 'ADJUSTMENT', 'WASTAGE']),
-  quantityDelta: z.coerce.number(),
-  lowStockThreshold: z.coerce.number().min(0).optional(),
-  notes: z.string().trim().max(300).optional(),
-});
+export const adjustStockSchema = z
+  .object({
+    movementType: z.enum(['RESTOCK', 'ADJUSTMENT', 'WASTAGE']),
+    quantityDelta: z.coerce.number().finite(),
+    lowStockThreshold: z.coerce.number().min(0).optional(),
+    notes: z.string().trim().max(300).optional(),
+    wastageReason: z.enum([
+      'SPOILAGE',
+      'EXPIRY',
+      'DAMAGE',
+      'PREPARATION_ERROR',
+      'OTHER',
+    ]).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.quantityDelta === 0) {
+      ctx.addIssue({ code: 'custom', path: ['quantityDelta'], message: 'Quantity must be greater than zero' });
+    }
+    if (value.movementType !== 'ADJUSTMENT' && value.quantityDelta < 0) {
+      ctx.addIssue({ code: 'custom', path: ['quantityDelta'], message: 'Quantity must be positive' });
+    }
+    if (value.movementType === 'WASTAGE' && !value.wastageReason) {
+      ctx.addIssue({ code: 'custom', path: ['wastageReason'], message: 'Select a wastage reason' });
+    }
+    if (value.movementType !== 'WASTAGE' && value.wastageReason) {
+      ctx.addIssue({ code: 'custom', path: ['wastageReason'], message: 'Wastage reason is only valid for wastage movements' });
+    }
+  });
 
 export const upsertRecipeSchema = z.object({
   menuItemId: z.string().uuid('Valid menu item required'),
