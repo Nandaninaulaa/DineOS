@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Banknote, Minus, Plus, ShoppingBag, Smartphone, Trash2 } from 'lucide-react';
@@ -21,6 +21,8 @@ export default function CustomerCartPage() {
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submitErrorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     fetch('/api/customer/context', { cache: 'no-store' })
@@ -90,6 +92,8 @@ export default function CustomerCartPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitError('');
     setSubmitting(true);
     try {
       const res = await fetch('/api/customer/orders', {
@@ -108,7 +112,10 @@ export default function CustomerCartPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not place order', kind: 'error' });
+        const message = json.error || 'Could not place order';
+        setSubmitError(message);
+        toast({ title: message, kind: 'error' });
+        requestAnimationFrame(() => submitErrorRef.current?.focus());
         return;
       }
       clearCart();
@@ -118,7 +125,9 @@ export default function CustomerCartPage() {
       });
       router.push(`/customer/orders/${json.order.id}`);
     } catch {
+      setSubmitError('Network error placing order');
       toast({ title: 'Network error placing order', kind: 'error' });
+      requestAnimationFrame(() => submitErrorRef.current?.focus());
     } finally {
       setSubmitting(false);
     }
@@ -176,23 +185,23 @@ export default function CustomerCartPage() {
                       {formatINR(unitPaise * item.quantity)}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
+                      <div role="group" aria-label={`Quantity of ${item.menuItem.name}`} className="inline-flex items-center rounded-lg border border-[#171717]/15">
                         <button
                           type="button"
                           aria-label={`Decrease ${item.menuItem.name}`}
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
-                        <span className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
+                        <span role="status" aria-label={`Quantity of ${item.menuItem.name}`} className="w-6 text-center font-mono text-xs font-semibold tabular-nums">
                           {item.quantity}
                         </span>
                         <button
                           type="button"
                           aria-label={`Increase ${item.menuItem.name}`}
                           onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-8 w-8 items-center justify-center text-[#525252] hover:text-[#171717]"
+                          className="flex min-h-11 min-w-11 items-center justify-center text-[#525252] hover:text-[#171717]"
                         >
                           <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
@@ -201,7 +210,7 @@ export default function CustomerCartPage() {
                         type="button"
                         aria-label={`Remove ${item.menuItem.name}`}
                         onClick={() => removeItem(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#737373] hover:bg-red-50 hover:text-[#dc2626]"
+                        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#525252] hover:bg-red-50 hover:text-[#b91c1c]"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
@@ -234,10 +243,11 @@ export default function CustomerCartPage() {
         <div className="lg:col-span-5 space-y-4">
           <Card className="p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[#171717]">Preferred payment method</h2>
-            <div className="grid gap-2.5">
+            <div role="group" aria-label="Select payment method" className="grid gap-2.5">
               {allowCash && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'CASH'}
                   onClick={() => setPaymentMethod('CASH')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'CASH'
@@ -255,6 +265,7 @@ export default function CustomerCartPage() {
               {allowOnline && (
                 <button
                   type="button"
+                  aria-pressed={paymentMethod === 'UPI'}
                   onClick={() => setPaymentMethod('UPI')}
                   className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
                     paymentMethod === 'UPI'
@@ -308,9 +319,15 @@ export default function CustomerCartPage() {
               </div>
             </div>
 
+            {submitError && (
+              <p ref={submitErrorRef} id="cart-submit-error" role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                {submitError}
+              </p>
+            )}
             <Button
               type="submit"
               loading={submitting}
+              aria-describedby={submitError ? 'cart-submit-error' : undefined}
               disabled={!allowCash && !allowOnline}
               className="w-full min-h-11 mt-2"
             >

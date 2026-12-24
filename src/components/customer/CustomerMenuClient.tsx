@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Clock, Flame, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles } from 'lucide-react';
@@ -62,7 +62,8 @@ function DietaryMark({ type }: { type: MenuItemRow['dietaryType'] }) {
   const dot = isVeg ? 'bg-emerald-600' : type === 'EGG' ? 'bg-amber-600' : 'bg-red-600';
   return (
     <span
-      title={type.replace('_', '-')}
+      role="img"
+      aria-label={`${type.replace('_', ' ')} dish`}
       className={cn('inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border', color)}
     >
       <span className={cn('h-2 w-2 rounded-full', dot)} />
@@ -88,6 +89,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   const [selectedCustomIds, setSelectedCustomIds] = useState<string[]>([]);
   const [customQty, setCustomQty] = useState(1);
   const [customNotes, setCustomNotes] = useState('');
+  const [customError, setCustomError] = useState('');
+  const customErrorRef = useRef<HTMLParagraphElement>(null);
 
   const loadMenu = useCallback(async () => {
     try {
@@ -127,6 +130,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     setSelectedCustomIds(defaults);
     setCustomQty(1);
     setCustomNotes('');
+    setCustomError('');
   };
 
   const handleQuickAdd = (item: MenuItemRow) => {
@@ -153,6 +157,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
 
   const toggleCustomization = (opt: CustomizationRow) => {
     if (!customTarget || !opt.isAvailable) return;
+    setCustomError('');
 
     if (opt.optionType === 'VARIANT') {
       const sameGroupIds = new Set(
@@ -172,10 +177,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         customTarget.customizations.some((c) => c.id === id && c.groupName === opt.groupName)
       ).length;
       if (groupCount >= Math.max(1, opt.maxSelections)) {
-        toast({
-          title: `Maximum ${opt.maxSelections} selection(s) in ${opt.groupName}`,
-          kind: 'info',
-        });
+        setCustomError(`Maximum ${opt.maxSelections} selection(s) in ${opt.groupName}`);
         return prev;
       }
       return [...prev, opt.id];
@@ -195,7 +197,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       const required = opts.some((o) => o.isRequired);
       const selectedInGroup = opts.filter((o) => selectedCustomIds.includes(o.id));
       if (required && selectedInGroup.length === 0) {
-        toast({ title: `Please select an option for ${groupName}`, kind: 'error' });
+        setCustomError(`Please select an option for ${groupName}`);
+        requestAnimationFrame(() => customErrorRef.current?.focus());
         return;
       }
     }
@@ -224,6 +227,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       notes: customNotes.trim() || undefined,
     });
     toast({ title: `Added ${customQty}× ${customTarget.name}`, kind: 'success' });
+    setCustomError('');
     setCustomTarget(null);
   };
 
@@ -307,7 +311,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       </div>
 
       {/* Search & Filters */}
-      <Card className="p-4 space-y-3">
+      <Card className="p-4 space-y-3" >
         <div className="relative">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737373]"
@@ -316,6 +320,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
           <input
             type="search"
             aria-label="Search dishes"
+            aria-controls="customer-menu-results"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search dishes, ingredients, or flavors..."
@@ -323,7 +328,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Dietary preferences and menu filters" className="flex flex-wrap items-center gap-2">
           {[
             { key: 'ALL', label: 'All diets' },
             { key: 'VEG', label: 'Veg' },
@@ -334,6 +339,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             <button
               key={f.key}
               type="button"
+              aria-pressed={dietFilter === f.key}
               onClick={() => setDietFilter(f.key)}
               className={cn(
                 'min-h-9 rounded-full border px-3 text-xs font-medium transition-colors',
@@ -350,6 +356,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
 
           <button
             type="button"
+            aria-pressed={tagFilter === 'POPULAR'}
             onClick={() => setTagFilter((t) => (t === 'POPULAR' ? 'ALL' : 'POPULAR'))}
             className={cn(
               'inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors',
@@ -363,6 +370,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
           </button>
           <button
             type="button"
+            aria-pressed={tagFilter === 'RECOMMENDED'}
             onClick={() => setTagFilter((t) => (t === 'RECOMMENDED' ? 'ALL' : 'RECOMMENDED'))}
             className={cn(
               'inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors',
@@ -377,9 +385,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         </div>
 
         {/* Categories */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pt-1">
+        <div role="group" aria-label="Menu categories" className="flex gap-2 overflow-x-auto pt-1">
           <button
             type="button"
+            aria-pressed={activeCategory === 'ALL'}
             onClick={() => setActiveCategory('ALL')}
             className={cn(
               'min-h-9 shrink-0 rounded-lg px-3.5 text-xs font-medium transition-colors',
@@ -394,6 +403,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             <button
               key={cat.id}
               type="button"
+              aria-pressed={activeCategory === cat.id}
               onClick={() => setActiveCategory(cat.id)}
               className={cn(
                 'min-h-9 shrink-0 rounded-lg px-3.5 text-xs font-medium transition-colors',
@@ -409,6 +419,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       </Card>
 
       {/* Menu Grid */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {filteredItems.length} dishes match the selected filters.
+      </p>
+      <div id="customer-menu-results">
       {filteredItems.length === 0 ? (
         <EmptyState
           title="No dishes match your filters"
@@ -438,7 +452,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                     <div className="relative aspect-[4/3] w-full bg-[#f4f4f5]">
                       <Image
                         src={item.imageUrl}
-                        alt={item.name}
+                        alt=""
                         fill
                         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         className="object-cover"
@@ -450,7 +464,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <DietaryMark type={item.dietaryType} />
-                        <h2 className="text-sm font-semibold text-[#171717] truncate">
+                        <h2 className="text-sm font-semibold text-[#171717] break-words">
                           {item.name}
                         </h2>
                       </div>
@@ -494,11 +508,11 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                             onClick={() =>
                               updateQuantity(simpleCart.cartId, simpleCart.quantity - 1)
                             }
-                            className="flex h-9 w-9 items-center justify-center text-[#c2410c]"
+                            className="flex min-h-11 min-w-11 items-center justify-center text-[#c2410c]"
                           >
                             <Minus className="h-3.5 w-3.5" strokeWidth={2} />
                           </button>
-                          <span className="w-7 text-center font-mono text-xs font-semibold tabular-nums text-[#171717]">
+                          <span role="status" aria-label={`Quantity of ${item.name}`} className="w-7 text-center font-mono text-xs font-semibold tabular-nums text-[#171717]">
                             {simpleCart.quantity}
                           </span>
                           <button
@@ -507,7 +521,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                             onClick={() =>
                               updateQuantity(simpleCart.cartId, simpleCart.quantity + 1)
                             }
-                            className="flex h-9 w-9 items-center justify-center text-[#c2410c]"
+                            className="flex min-h-11 min-w-11 items-center justify-center text-[#c2410c]"
                           >
                             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
                           </button>
@@ -541,6 +555,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         </div>
       )}
 
+      </div>
+
       {/* Sticky Bottom Cart Summary Bar */}
       {data.canOrder && itemCount > 0 && (
         <div className="fixed bottom-16 md:bottom-4 inset-x-4 z-20 mx-auto max-w-2xl">
@@ -565,12 +581,17 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       {/* Customization Modal */}
       <Modal
         isOpen={Boolean(customTarget)}
-        onClose={() => setCustomTarget(null)}
+        onClose={() => { setCustomTarget(null); setCustomError(''); }}
         title={customTarget?.name || 'Customize dish'}
         description={customTarget?.description || 'Choose your preferred options and quantity.'}
       >
         {customTarget && (
           <div className="space-y-5">
+            {customError && (
+              <p ref={customErrorRef} tabIndex={-1} role="alert" id="customer-customization-error" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {customError}
+              </p>
+            )}
             {Array.from(
               customTarget.customizations.reduce((acc, opt) => {
                 const arr = acc.get(opt.groupName) ?? [];
@@ -582,15 +603,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
               const isRequired = options.some((o) => o.isRequired);
               const isVariant = options[0]?.optionType === 'VARIANT';
               return (
-                <div key={groupName} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
-                      {groupName}
-                    </p>
-                    <Badge tone={isRequired ? 'accent' : 'neutral'}>
-                      {isRequired ? 'Required' : 'Optional'}
-                    </Badge>
-                  </div>
+                <fieldset key={groupName} className="min-w-0 space-y-2">
+                  <legend className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
+                    {groupName} — {isRequired ? 'Required' : 'Optional'}
+                  </legend>
                   <div className="space-y-1.5">
                     {options.map((opt) => {
                       const selected = selectedCustomIds.includes(opt.id);
@@ -599,6 +615,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                           key={opt.id}
                           type="button"
                           disabled={!opt.isAvailable}
+                          aria-pressed={selected}
+                          aria-invalid={(Boolean(customError) && isRequired && !options.some((item) => selectedCustomIds.includes(item.id))) || undefined}
+                          aria-describedby={customError ? 'customer-customization-error' : undefined}
                           onClick={() => toggleCustomization(opt)}
                           className={cn(
                             'flex w-full min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors',
@@ -632,7 +651,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       );
                     })}
                   </div>
-                </div>
+                </fieldset>
               );
             })}
 
@@ -654,23 +673,23 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
             </div>
 
             <div className="flex items-center justify-between gap-3 border-t border-[#171717]/8 pt-4">
-              <div className="inline-flex items-center rounded-lg border border-[#171717]/15">
+              <div role="group" aria-label="Dish quantity" className="inline-flex items-center rounded-lg border border-[#171717]/15">
                 <button
                   type="button"
                   aria-label="Decrease quantity"
                   onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
-                  className="flex h-10 w-10 items-center justify-center text-[#171717]"
+                  className="flex min-h-11 min-w-11 items-center justify-center text-[#171717]"
                 >
                   <Minus className="h-4 w-4" strokeWidth={1.75} />
                 </button>
-                <span className="w-8 text-center font-mono text-sm font-semibold tabular-nums">
+                <span role="status" aria-label="Selected dish quantity" className="w-8 text-center font-mono text-sm font-semibold tabular-nums">
                   {customQty}
                 </span>
                 <button
                   type="button"
                   aria-label="Increase quantity"
                   onClick={() => setCustomQty((q) => Math.min(50, q + 1))}
-                  className="flex h-10 w-10 items-center justify-center text-[#171717]"
+                  className="flex min-h-11 min-w-11 items-center justify-center text-[#171717]"
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
                 </button>
