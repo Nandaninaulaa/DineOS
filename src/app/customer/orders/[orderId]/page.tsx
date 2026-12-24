@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, BellRing, CheckCircle2, Clock, Receipt, XCircle } from 'lucide-react';
@@ -8,6 +8,7 @@ import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primit
 import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
 import { cn, formatDateTime, formatINR } from '@/lib/utils';
+import { estimateOrderPreparation, shouldApplyOrderUpdate, type PreparationEstimate } from '@/services/orders/preparation-estimate';
 import {
   ORDER_STATUS_LABELS,
   ORDER_STATUS_STEPS,
@@ -29,6 +30,8 @@ interface OrderDetailPayload {
   preferredPaymentMethod: string | null;
   specialInstructions: string | null;
   createdAt: string;
+  updatedAt: string;
+  preparationEstimate?: PreparationEstimate;
   items: Array<{
     id: string;
     itemNameSnapshot: string;
@@ -55,10 +58,15 @@ export default function CustomerOrderDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [order, setOrder] = useState<OrderDetailPayload | null>(null);
+  const orderRef = useRef<OrderDetailPayload | null>(null);
+  const requestSequence = useRef(0);
+  const [clockMs, setClockMs] = useState(() => Date.now());
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const loadDetail = useCallback(async () => {
     if (!orderId) return;
+    const sequence = ++requestSequence.current;
     try {
       const res = await fetch(`/api/customer/orders/${encodeURIComponent(orderId)}`, {
         cache: 'no-store',
@@ -68,11 +76,17 @@ export default function CustomerOrderDetailPage() {
         setError(json.error || 'Could not load order.');
         return;
       }
-      setOrder(json.order);
+      if (sequence !== requestSequence.current) return;
+      const incoming = json.order as OrderDetailPayload;
+      if (!shouldApplyOrderUpdate(orderRef.current, incoming)) return;
+      orderRef.current = incoming;
+      setOrder(incoming);
+      setClockMs(Date.now());
+      setLastRefreshedAt(new Date().toISOString());
     } catch {
-      setError('Network error loading order.');
+      if (sequence === requestSequence.current) setError('Network error loading order.');
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   }, [orderId]);
 
@@ -84,6 +98,13 @@ export default function CustomerOrderDetailPage() {
   }, [loadDetail]);
 
   const isTerminal = order ? ['COMPLETED', 'CANCELLED'].includes(order.status) : false;
+
+  useEffect(() => {
+    if (isTerminal) return;
+    // Presentation only. No network polling or kitchen mutations on each tick.
+    const interval = setInterval(() => setClockMs(Date.now()), 30_000);
+    return () => clearInterval(interval);
+  }, [isTerminal]);
 
   const { connectionMode } = useRestaurantRealtime({
     channelName: `order-track-${orderId}`,
@@ -147,6 +168,18 @@ export default function CustomerOrderDetailPage() {
   }
 
   const currentStepIdx = ORDER_STATUS_STEPS.indexOf(order.status);
+  const estimate = order.preparationEstimate
+    ? estimateOrderPreparation({
+        status: order.status,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+        history: order.history,
+        // Use the server's validated prep duration, never raw unrelated menu data.
+        itemPrepMinutes: [order.preparationEstimate.estimatedPrepMinutes],
+        asOfMs: clockMs,
+        observedAt: lastRefreshedAt,
+      })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -178,6 +211,47 @@ export default function CustomerOrderDetailPage() {
           </Badge>
         </div>
       </div>
+
+      {/* Estimates are advisory and deliberately disappear when stale or delayed. */}
+      {estimate && (
+        <Card className="space-y-2 p-4" >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#171717]">Estimated preparation & waiting time</h2>
+            <Badge tone="neutral">Estimate, not a guaranteed ready time</Badge>
+          </div>
+          {estimate.kind === 'waiting' || estimate.kind === 'preparing' ? (
+            <div className="space-y-1" role="status" aria-live="polite">
+              <p className="text-2xl font-semibold tabular-nums text-[#171717]">
+                About {estimate.remainingMinutes} min remaining
+              </p>
+              <p className="text-xs text-[#525252]">
+                {estimate.kind === 'waiting'
+                  ? 'Waiting for the kitchen to begin preparation.'
+                  : 'The kitchen is preparing your order.'}
+                {' '}Based on a {estimate.estimatedPrepMinutes}-minute preparation estimate for the slowest dish.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-[#525252]" role="status">
+              {estimate.kind === 'ready'
+                ? 'Your order is ready. The serving time may vary.'
+                : estimate.kind === 'served'
+                ? 'Your order has been served.'
+                : estimate.kind === 'complete'
+                ? 'Order completed.'
+                : estimate.kind === 'cancelled'
+                ? 'Order cancelled. No preparation countdown is shown.'
+                : estimate.kind === 'delayed'
+                ? 'Preparation is taking longer than estimated. Please check the live order status.'
+                : 'A reliable preparation estimate is temporarily unavailable. The kitchen status is still shown above.'}
+            </p>
+          )}
+          <p className="text-xs text-[#737373]">
+            Times are approximate and may change if the kitchen updates the order.
+            We do not promise an exact ready time.
+          </p>
+        </Card>
+      )}
 
       {/* Live Status Stepper */}
       <Card className="p-5 space-y-4">
