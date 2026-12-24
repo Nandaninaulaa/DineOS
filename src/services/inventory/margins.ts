@@ -63,8 +63,9 @@ export function normalizeRecipeQuantities(
       : convertQuantity(line.quantityRequired, fromUnit, ing.unit);
     if (converted === null) throw new RangeError(`Incompatible recipe units: ${fromUnit} and ${ing.unit}`);
     const rounded = Math.round(converted * 1000) / 1000;
-    if (!Number.isFinite(rounded) || rounded <= 0 || rounded >= 1_000_000_000) {
-      throw new RangeError(`Quantity for ${ing.name} exceeds recipe precision or range`);
+    if (!Number.isFinite(rounded) || rounded <= 0 || rounded >= 1_000_000_000 ||
+        Math.abs(rounded - converted) > 1e-9) {
+      throw new RangeError(`Quantity for ${ing.name} cannot be represented exactly to 0.001 ${ing.unit}`);
     }
     return { ingredientId: ing.id, quantityRequired: rounded };
   });
