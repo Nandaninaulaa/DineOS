@@ -106,6 +106,8 @@ export type MarginIssueCode =
   | 'MISSING_COST'
   | 'INVALID_QUANTITY'
   | 'INCOMPATIBLE_UNITS'
+  | 'NON_FINITE_LINE_COST'
+  | 'NON_FINITE_TOTAL'
   | 'INVALID_PRICE';
 export interface MarginIssue {
   code: MarginIssueCode;
@@ -197,7 +199,25 @@ export function calculateMenuMargins(input: {
           issues.push({ code: 'INCOMPATIBLE_UNITS', message: `${ingredient.name}: cannot convert ${line.quantityUnit} to ${ingredient.unit}`, ingredientId: ingredient.id });
           continue;
         }
-        rawCostPaise += quantity * ingredient.costPerUnitPaise;
+        const lineCostPaise = quantity * ingredient.costPerUnitPaise;
+        if (!Number.isFinite(lineCostPaise)) {
+          issues.push({
+            code: 'NON_FINITE_LINE_COST',
+            message: `${ingredient.name}: ingredient line cost exceeds the supported numeric range`,
+            ingredientId: ingredient.id,
+          });
+          continue;
+        }
+        const nextRawCostPaise = rawCostPaise + lineCostPaise;
+        if (!Number.isFinite(nextRawCostPaise)) {
+          issues.push({
+            code: 'NON_FINITE_TOTAL',
+            message: 'Accumulated recipe ingredient cost exceeds the supported numeric range',
+          });
+          rawCostPaise = Number.POSITIVE_INFINITY;
+          break;
+        }
+        rawCostPaise = nextRawCostPaise;
       }
     }
     const taxRate = Math.max(0, input.taxConfig?.taxRatePercent ?? 0);

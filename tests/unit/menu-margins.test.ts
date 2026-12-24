@@ -147,6 +147,44 @@ describe('menu-item ingredient margin calculations', () => {
     expect(unpriced.summary.aboveTarget).toBe(0);
   });
 
+  it('reports non-finite ingredient line costs and accumulated recipe totals', () => {
+    const lineOverflow = calculateMenuMargins({
+      restaurantId: a,
+      items, recipes,
+      ingredients: [{ ...ingredients[0], costPerUnitPaise: 1e200 }],
+      lines: [{
+        recipeId: 'recipe', restaurantId: a, ingredientId: 'paneer', quantityRequired: 1e200,
+      }],
+    });
+    expect(lineOverflow.rows[0]).toMatchObject({
+      complete: false,
+      recipeCostPaise: null,
+      grossProfitPaise: null,
+      marginPercent: null,
+    });
+    expect(lineOverflow.rows[0].issues.map((issue) => issue.code)).toContain('NON_FINITE_LINE_COST');
+
+    const totalOverflow = calculateMenuMargins({
+      restaurantId: a,
+      items, recipes,
+      ingredients: [
+        { ...ingredients[0], costPerUnitPaise: 1e308 },
+        { ...ingredients[1], costPerUnitPaise: 1e308 },
+      ],
+      lines: [
+        { recipeId: 'recipe', restaurantId: a, ingredientId: 'paneer', quantityRequired: 1 },
+        { recipeId: 'recipe', restaurantId: a, ingredientId: 'sauce', quantityRequired: 1 },
+      ],
+    });
+    expect(totalOverflow.rows[0]).toMatchObject({
+      complete: false,
+      recipeCostPaise: null,
+      grossProfitPaise: null,
+      marginPercent: null,
+    });
+    expect(totalOverflow.rows[0].issues.map((issue) => issue.code)).toContain('NON_FINITE_TOTAL');
+  });
+
   it('reports absent, inactive, incompatible and invalid ingredient rows', () => {
     const absent = calculateMenuMargins({
       restaurantId: a, items, recipes, ingredients: [ingredients[0]], lines,
