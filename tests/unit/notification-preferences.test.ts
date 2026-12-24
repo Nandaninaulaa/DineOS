@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { categoriesForWorkflow, newNotificationEvents, notificationDelivery, parseWorkflowPreferences,
-  resolvePreferences } from '@/services/notifications/preferences';
+  resolvePreferences, workflowForNotification } from '@/services/notifications/preferences';
 
 describe('notification preferences', () => {
+  it('uses kitchen preferences for kitchen events received by owners and managers', () => {
+    const personal = {
+      KITCHEN: { NEW_ORDER: { inApp: false }, OPERATIONAL: { inApp: false } },
+      FLOOR: { NEW_ORDER: { inApp: true }, ORDER_READY: { inApp: true } },
+    };
+    for (const role of ['OWNER', 'MANAGER', 'KITCHEN']) {
+      const workflow = workflowForNotification(role, 'NEW_ORDER');
+      expect(workflow).toBe('KITCHEN');
+      expect(notificationDelivery('NEW_ORDER', resolvePreferences(workflow, {}, personal)).inApp).toBe(false);
+    }
+    expect(workflowForNotification('MANAGER', 'LOW_STOCK')).toBe('KITCHEN');
+    expect(workflowForNotification('OWNER', 'ORDER_READY')).toBe('FLOOR');
+    expect(workflowForNotification('WAITER', 'NEW_ORDER')).toBe('FLOOR');
+  });
   it('defaults to in-app delivery and keeps the kitchen chime off', () => {
     const prefs = resolvePreferences('KITCHEN', {}, {});
     expect(prefs.NEW_ORDER).toEqual({ inApp: true, sound: false });

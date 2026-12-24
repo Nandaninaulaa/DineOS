@@ -3,7 +3,7 @@ import { requireSupabaseDb, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db
 import type { MemberRole } from '@/lib/permissions/rbac';
 import { mapNotification } from '@/lib/supabase/mappers';
 import type { DbNotificationRow } from '@/types/database';
-import { notificationDelivery, parseWorkflowPreferences, resolvePreferences } from './preferences';
+import { notificationDelivery, parseWorkflowPreferences, resolvePreferences, workflowForNotification } from './preferences';
 
 export async function notifyRestaurantStaff(params: {
   restaurantId: string;
@@ -30,7 +30,7 @@ export async function notifyRestaurantStaff(params: {
     .eq('id', params.restaurantId).maybeSingle<{ notification_preferences: unknown }>(), 'notificationRestaurantDefaults');
   const defaults = parseWorkflowPreferences(restaurant?.notification_preferences);
   const uniqueUsers = Array.from(new Set(recipients.filter(recipient => {
-    const workflow = recipient.role === 'KITCHEN' ? 'KITCHEN' : 'FLOOR';
+    const workflow = workflowForNotification(recipient.role, params.type);
     const effective = resolvePreferences(workflow, defaults, parseWorkflowPreferences(recipient.notification_preferences));
     return notificationDelivery(params.type, effective).inApp;
   }).map(r => r.user_id)));

@@ -7,6 +7,15 @@ export type Preferences = Partial<Record<NotificationCategory, Preference>>;
 export type WorkflowPreferences = Partial<Record<Workflow, Preferences>>;
 export type EffectivePreferences = Record<NotificationCategory, Record<Channel, boolean>>;
 
+// Managers and owners participate in both workflows. Route kitchen events
+// through kitchen preferences even when the recipient has a management role.
+export function workflowForNotification(role: string, type: string): Workflow {
+  if (role === 'KITCHEN') return 'KITCHEN';
+  if ((role === 'OWNER' || role === 'MANAGER') &&
+    ['NEW_ORDER', 'LOW_STOCK', 'ORDER_DELAYED'].includes(type)) return 'KITCHEN';
+  return 'FLOOR';
+}
+
 export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   NEW_ORDER: 'New orders', ORDER_READY: 'Order ready', TABLE_REQUEST: 'Table requests',
   OPERATIONAL: 'Operational alerts',
