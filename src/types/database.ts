@@ -64,6 +64,8 @@ export interface TaxConfig {
   cgstPercent?: number;
   sgstPercent?: number;
   pricesIncludeTax?: boolean;
+  serviceChargeApplyAfterDiscount?: boolean;
+  discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; startsAt?: string | null; endsAt?: string | null; minimumSubtotalPaise?: number; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
 }
 
 export interface PaymentConfig {
@@ -321,6 +323,7 @@ export interface DbOrderRow {
   payment_status: PaymentStatus;
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
+  pricing_snapshot?: Record<string, unknown>;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
   created_at: string;
@@ -751,6 +754,7 @@ export interface OrderModel {
   paymentStatus: PaymentStatus;
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
+  pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;
