@@ -380,7 +380,9 @@ export async function createMenuItem(
       p_image_url: input.imageUrl || null,
       p_dietary_type: input.dietaryType,
       p_prep_time_minutes: input.prepTimeMinutes,
-      p_is_available: input.isAvailable,
+      // Fail closed while the separate schedule write is pending. If it fails,
+      // the new dish remains unavailable instead of becoming unrestricted.
+      p_is_available: input.availabilityWindows !== undefined ? false : input.isAvailable,
       p_is_popular: input.isPopular,
       p_is_recommended: input.isRecommended,
       p_customizations: input.customizations ?? [],
@@ -391,7 +393,10 @@ export async function createMenuItem(
 
   if (input.availabilityWindows !== undefined) {
     unwrapData(
-      await db.from('menu_items').update({ availability_windows: input.availabilityWindows })
+      await db.from('menu_items').update({
+        availability_windows: input.availabilityWindows,
+        is_available: input.isAvailable,
+      })
         .eq('restaurant_id', actor.restaurantId).eq('id', rpcRes.item.id)
         .select('id').single(),
       'setCreatedMenuAvailability'
@@ -399,7 +404,11 @@ export async function createMenuItem(
   }
 
   return {
-    ...mapMenuItem({ ...rpcRes.item, availability_windows: input.availabilityWindows ?? null }),
+    ...mapMenuItem({
+      ...rpcRes.item,
+      is_available: input.isAvailable,
+      availability_windows: input.availabilityWindows ?? null,
+    }),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
 }
