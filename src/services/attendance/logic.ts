@@ -32,3 +32,35 @@ export function calculateWorkedMinutes(
   }, 0);
   return Math.max(0, Math.floor((end - start - breakMs) / 60_000));
 }
+
+export function canReviewAttendance(role: string): boolean {
+  return role === 'OWNER' || role === 'MANAGER';
+}
+
+export function canAccessAttendance(
+  role: string,
+  actorRestaurantId: string,
+  actorMemberId: string,
+  record: { restaurant_id: string; member_id: string }
+): boolean {
+  if (record.restaurant_id !== actorRestaurantId) return false;
+  return canReviewAttendance(role) || record.member_id === actorMemberId;
+}
+
+export function canClockOut(breaks: AttendanceBreak[]): boolean {
+  return !breaks.some((item) => item.endedAt === null);
+}
+
+export function validateCorrectionTimes(clockInAt: string, clockOutAt: string | null): boolean {
+  const start = Date.parse(clockInAt);
+  const end = clockOutAt === null ? null : Date.parse(clockOutAt);
+  return Number.isFinite(start) && (end === null || (Number.isFinite(end) && end >= start));
+}
+
+export function restaurantDateKey(value: string, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
