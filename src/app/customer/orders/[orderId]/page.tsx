@@ -173,22 +173,6 @@ if (sequence === requestSequence.current) {
 
   const currentStepIdx = ORDER_STATUS_STEPS.indexOf(order.status);
   const estimate = order.preparationEstimate
-const estimatedPreparation =
-  order.preparationEstimate
-    ? estimateOrderPreparation({
-        status: order.status,
-        createdAt: order.createdAt,
-        updatedAt: order.updatedAt,
-        history: order.history,
-        itemPrepMinutes: [
-          order.preparationEstimate.estimatedPrepMinutes,
-        ],
-        asOfMs: clockMs,
-        observedAt: lastRefreshedAt,
-      })
-    : null;
-
-const estimate = order.preparationEstimate;
     ? estimateOrderPreparation({
         status: order.status,
         createdAt: order.createdAt,
