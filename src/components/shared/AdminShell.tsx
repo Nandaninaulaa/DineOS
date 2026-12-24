@@ -45,6 +45,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/admin/staff', label: 'Staff & invites', icon: Users },
   { href: '/admin/inventory', label: 'Inventory', icon: Package },
   { href: '/admin/payments', label: 'Payments', icon: CreditCard },
+  { href: '/admin/payment-reconciliation', label: 'Reconciliation', icon: Receipt },
   { href: '/admin/receipts', label: 'Receipts', icon: Receipt },
   { href: '/admin/feedback', label: 'Feedback', icon: Star },
   { href: '/admin/alerts', label: 'Alerts', icon: Bell },
