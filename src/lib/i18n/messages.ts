@@ -199,6 +199,7 @@ export const en = {
   "feedback.empty": "No served orders ready for feedback",
   "feedback.emptyDescription": "Feedback is available once your order is served.",
   "feedback.submit": "Submit feedback",
+  "feedback.update": "Update feedback",
   'home.signIn': 'Sign in with DineOS',
 } as const;
 
@@ -255,6 +256,7 @@ const hi: Dictionary = {
   "feedback.empty": "अभी प्रतिक्रिया देने योग्य कोई ऑर्डर नहीं",
   "feedback.emptyDescription": "ऑर्डर परोसे जाने के बाद प्रतिक्रिया दे सकते हैं।",
   "feedback.submit": "प्रतिक्रिया भेजें",
+  "feedback.update": "प्रतिक्रिया अपडेट करें",
 'home.signIn':'DineOS में साइन इन',
 };
 const es: Dictionary = {
@@ -305,6 +307,7 @@ const es: Dictionary = {
   "feedback.empty": "No hay pedidos servidos para valorar",
   "feedback.emptyDescription": "Puedes opinar cuando te sirvan el pedido.",
   "feedback.submit": "Enviar opinión",
+  "feedback.update": "Actualizar opinión",
 'home.signIn':'Iniciar sesión en DineOS',
 };
 
