@@ -51,7 +51,7 @@ BEGIN
   UPDATE public.orders
   SET pricing_snapshot = COALESCE(p_pricing_snapshot, '{}'::jsonb)
   WHERE id = v_order_id AND restaurant_id = p_restaurant_id
-  RETURNING to_jsonb(orders.*) INTO v_order;
+  RETURNING to_jsonb(orders) INTO v_order;
 
   IF v_order IS NULL THEN
     RAISE EXCEPTION 'RESTRO_ERR:500:Could not persist pricing snapshot.' USING ERRCODE = 'P0001';
