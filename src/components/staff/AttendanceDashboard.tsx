@@ -45,7 +45,13 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Unable to load attendance.');
     setRecords(body.records || []);
-    setTimezone(body.timezone || 'UTC');
+    const restaurantTimezone = body.timezone || 'UTC';
+    setTimezone(restaurantTimezone);
+    const today = restaurantDateKey(new Date().toISOString(), restaurantTimezone);
+    const start = new Date(`${today}T12:00:00.000Z`);
+    start.setUTCDate(start.getUTCDate() - 13);
+    setToDate(today);
+    setFromDate(start.toISOString().slice(0, 10));
   }, []);
 
   useEffect(() => {
