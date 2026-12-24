@@ -101,6 +101,46 @@ jobs:
               if (assignees.includes(actor) || (hasClaimLabel && fallbackClaimant === actor)) {
                 await github.rest.issues.createComment({
                   owner, repo, issue_number,
+                  body: `@${actor}, this issue is already claimed by you. You are good to go!`
+                });
+                return;
+              }
+
+              // Count both direct assignments and fallback claims across all open issues.
+              const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: "open", per_page: 100
+              });
+              const activeIssueNumbers = new Set(
+                openIssues
+                  .filter(item => !item.pull_request && item.assignees.some(user => user.login === actor))
+                  .map(item => item.number)
+              );
+              const fallbackIssues = openIssues.filter(item =>
+                !item.pull_request && item.labels.some(label =>
+                  (typeof label === "string" ? label : label.name) === "claimed"
+                )
+              );
+              for (const claimedIssue of fallbackIssues) {
+                if (activeIssueNumbers.has(claimedIssue.number)) continue;
+                const claimComments = await github.paginate(github.rest.issues.listComments, {
+                  owner, repo, issue_number: claimedIssue.number, per_page: 100
+                });
+                const latestFallbackClaim = [...claimComments].reverse().find(item =>
+                  item.user?.type === "Bot" && claimPattern.test(item.body || "")
+                );
+                const claimant = latestFallbackClaim?.body.match(claimPattern)?.[1] ?? null;
+                if (claimant === actor) activeIssueNumbers.add(claimedIssue.number);
+              }
+
+              if (activeIssueNumbers.size >= 5) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number,
+                  body: `@${actor}, you already have 5 active issues claimed. Please finish or release one with /unassign before claiming another. This helps more contributors get a chance to participate.`
+                });
+                return;
+              }
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number,
                   body: `@${actor}, this issue is already claimed by you. You're good to go!`
                 });
                 return;
