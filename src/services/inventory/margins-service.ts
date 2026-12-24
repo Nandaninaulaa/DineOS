@@ -1,11 +1,11 @@
 import 'server-only';
 
-import { requireSupabaseDb, unwrapList, unwrapMaybe } from '@/lib/db';
+import { requireSupabaseDb, unwrapList, unwrapMaybe, unwrapData } from '@/lib/db';
 import { calculateMenuMargins } from './margins';
 import type { DbIngredientRow, DbMenuItemRow, DbRecipeIngredientRow, DbRecipeRow } from '@/types/database';
 
 /** All queries independently scoped to the active restaurant. No order data is read or mutated. */
-export async function getRestaurantMenuMargins(restaurantId: string, targetCostPercent = 35) {
+export async function getRestaurantMenuMargins(restaurantId: string) {
   const db = requireSupabaseDb();
   const [menu, recipes, lines, ingredients, restaurant] = await Promise.all([
     unwrapList(
@@ -34,13 +34,15 @@ export async function getRestaurantMenuMargins(restaurantId: string, targetCostP
       'marginIngredients'
     ),
     unwrapMaybe(
-      await db.from('restaurants').select('currency')
-        .eq('id', restaurantId).maybeSingle<{ currency: string }>(),
+      await db.from('restaurants').select('currency, ingredient_cost_target_percent')
+        .eq('id', restaurantId).maybeSingle<{ currency: string; ingredient_cost_target_percent: number }>(),
       'marginRestaurantCurrency'
     ),
   ]);
 
+  const targetCostPercent = Number(restaurant?.ingredient_cost_target_percent ?? 35);
   return {
+    restaurantId,
     currency: restaurant?.currency ?? 'INR',
     targetCostPercent,
     ...calculateMenuMargins({
@@ -62,4 +64,19 @@ export async function getRestaurantMenuMargins(restaurantId: string, targetCostP
       })),
     }),
   };
+}
+
+/** Owner-only mutation is enforced by the API's restaurant auth before calling. */
+export async function updateRestaurantMarginTarget(restaurantId: string, targetCostPercent: number) {
+  const db = requireSupabaseDb();
+  const percent = Math.round(targetCostPercent * 100) / 100;
+  const updated = unwrapData<{ ingredient_cost_target_percent: number }>(
+    await db.from('restaurants')
+      .update({ ingredient_cost_target_percent: percent })
+      .eq('id', restaurantId)
+      .select('ingredient_cost_target_percent')
+      .single<{ ingredient_cost_target_percent: number }>(),
+    'updateRestaurantMarginTarget'
+  );
+  return Number(updated.ingredient_cost_target_percent);
 }
