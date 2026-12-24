@@ -58,3 +58,12 @@ Set the following in Vercel Project Settings → Environment Variables:
 - [ ] `npm run build` succeeds cleanly.
 - [ ] `/api/health` reports `database: true` and `supabase: true`.
 - [ ] Test owner registration (`/register`) with verified email, table QR scan (`/r/<slug>/table/<token>`), kitchen KDS transition (`/kitchen`), floor cash confirmation (`/staff`), and receipt PDF download (`/api/receipts/<id>/pdf`).
+
+## Pricing migration order
+
+Apply migrations in ascending version order. Pricing uses
+`00011_configurable_pricing_rules.sql` after the migrations already on main
+through `00010_staff_shift_scheduling.sql`. The inventory wastage migration
+from PR #73 is version 00006 and must be applied before pricing if included
+in the deployment. Confirm the final migration list with maintainers before
+deploying any remaining pending PRs.
