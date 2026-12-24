@@ -51,7 +51,7 @@ export async function listAttendance(actor: ActiveMembershipContext) {
   const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
   let query = db.from('staff_attendance').select('*')
     .eq('restaurant_id', actor.restaurantId)
-    .gte('clock_in_at', since)
+    .or(`clock_out_at.is.null,clock_in_at.gte.${since}`)
     .order('clock_in_at', { ascending: false });
   if (!isManager) query = query.eq('member_id', actor.memberId);
 
@@ -109,13 +109,17 @@ export async function recordAttendanceEvent(
   const now = new Date().toISOString();
 
   if (action === 'clock-in') {
-    const row = unwrapData(await db.from('staff_attendance').insert({
+    const insertResult = await db.from('staff_attendance').insert({
       restaurant_id: actor.restaurantId,
       member_id: actor.memberId,
       user_id: actor.userId,
       clock_in_at: now,
       breaks: [],
-    }).select('*').single<AttendanceRow>(), 'staffAttendanceClockIn');
+    }).select('*').single<AttendanceRow>();
+    if (insertResult.error?.code === '23505') {
+      throw new DomainError('You are already clocked in.', 409);
+    }
+    const row = unwrapData(insertResult, 'staffAttendanceClockIn');
     return mapAttendance(row);
   }
 
