@@ -225,7 +225,7 @@ BEGIN
     SELECT 1 FROM public.payment_refunds
     WHERE payment_id = p_payment_id AND status = 'PENDING' AND provider_refund_id IS NULL
   ) THEN
-    RAISE EXCEPTION 'RESTRO_ERR:409:An earlier refund for this payment is still unconfirmed. Check its status before starting another.' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'RESTRO_ERR:409:An earlier refund for this payment is still unconfirmed. Retry it before starting another.' USING ERRCODE = 'P0001';
   END IF;
 
   SELECT COALESCE(SUM(amount_paise), 0) INTO v_pending

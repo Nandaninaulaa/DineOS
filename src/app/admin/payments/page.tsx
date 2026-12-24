@@ -109,7 +109,7 @@ export default function AdminPaymentsPage() {
               ? 'Refund completed'
               : json.refund.providerRefundId
                 ? 'Razorpay accepted the refund and is processing it'
-                : 'Refund not confirmed yet. Check its status in a couple of minutes.',
+                : 'Refund not confirmed yet. Retry it here, not from the Razorpay dashboard.',
           kind: 'success',
         });
       }
@@ -267,7 +267,7 @@ export default function AdminPaymentsPage() {
                           loading={checkingId === p.id}
                           onClick={() => void handleCheckRefund(p)}
                         >
-                          Check refund status
+                          {p.latestRefund.providerRefundId ? 'Check refund status' : 'Retry refund'}
                         </Button>
                       )}
                       {(p.status === 'SUCCESS' || p.status === 'PARTIALLY_REFUNDED') && refundablePaise(p) > 0 && (

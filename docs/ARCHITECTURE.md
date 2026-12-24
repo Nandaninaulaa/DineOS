@@ -187,12 +187,14 @@ Cash is a first-class path too: waiters confirm cash collection
 are issued from the admin console.
 
 Refunds of Razorpay payments are reserved in `payment_refunds`, sent to
-Razorpay at most once, and count as refunded only once Razorpay reports them
-processed. Unknown outcomes (timeouts, 5xx) stay pending and are resolved by
-the admin status check, which only looks the refund up and marks it failed if
-Razorpay still has no record of it after two minutes, or by the `refund.created`,
-`refund.processed` and `refund.failed` webhooks, which the Razorpay webhook
-must subscribe to.
+Razorpay with the refund id as the idempotency key, and count as refunded only
+once Razorpay reports them processed. Unknown outcomes (timeouts, 5xx) stay
+pending. The admin retry looks the refund up and, if Razorpay does not list it,
+resends the identical request with the same key. The key does not cover refunds
+made in the Razorpay dashboard, so do not refund there while one is pending. A
+refund is marked failed only when Razorpay rejects it or reports it failed. The
+`refund.created`, `refund.processed` and `refund.failed` webhooks, which the
+Razorpay webhook must subscribe to, resolve pending refunds too.
 
 A refund event that cannot be applied yet, because its payment is not recorded
 as captured or the amount exceeds the remaining balance, stays `PENDING` in

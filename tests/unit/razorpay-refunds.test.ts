@@ -191,24 +191,100 @@ describe('refundPaymentRecord', () => {
     expect(recorded()[0]).toMatchObject({ p_provider_refund_id: 'rfnd_1' });
   });
 
-  it('fails an old unconfirmed refund that Razorpay does not have, without a POST', async () => {
+  const missing = () => json({ items: [] });
+  const rejection = (description: string) => json({ error: { description } }, 400);
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+  const timeout = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
+
+  it.each([0, 3, 72])(
+    'resends the identical request for an unlisted refund that is %i hours old',
+    async (age) => {
+      fetchMock.mockImplementationOnce(timeout);
+      expect((await refund()).refund?.status).toBe('PENDING');
+      expect(recorded()).toHaveLength(0);
+
+      created = false;
+      refundRow.created_at = hoursAgo(age);
+      fetchMock.mockResolvedValueOnce(missing()).mockResolvedValueOnce(json(entity()));
+      expect((await refund()).refund?.status).toBe('PROCESSED');
+
+      expect(methods()).toEqual(['POST', 'GET', 'POST']);
+      const sent = ([url, init]: Parameters<typeof fetch>) => ({
+        url,
+        headers: init?.headers,
+        body: init?.body,
+      });
+      const [first, , second] = fetchMock.mock.calls as Parameters<typeof fetch>[];
+      expect(sent(second)).toEqual(sent(first));
+      expect(sent(second).headers).toMatchObject({ 'X-Refund-Idempotency': 'refund-1' });
+      expect(recorded()).toHaveLength(1);
+      expect(recorded()[0]).toMatchObject({ p_status: 'PROCESSED', p_provider_refund_id: 'rfnd_1' });
+    }
+  );
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('fetch failed'))],
+    ['a 409', async () => json({}, 409)],
+    ['a 5xx', async () => json({}, 503)],
+  ])('stays pending when the resend gets %s', async (_name, respond) => {
     created = false;
-    refundRow.created_at = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-    fetchMock.mockResolvedValueOnce(json({ items: [] }));
+    refundRow.created_at = hoursAgo(3);
+    fetchMock.mockResolvedValueOnce(missing()).mockImplementationOnce(respond);
+    expect((await refund()).refund?.status).toBe('PENDING');
+    expect(methods()).toEqual(['GET', 'POST']);
+    expect(recorded()).toHaveLength(0);
+  });
+
+  it.each([
+    'Duplicate receipt found for this refund request.',
+    'Refund has already been processed.',
+    'The payment has been fully refunded already.',
+    'The refund amount provided is greater than amount captured.',
+    'The total refund amount is greater than the refund payment amount.',
+    'The payment status should be captured for action to be taken.',
+    'Request failed because another payment operation is in progress.',
+  ])('stays pending when the resend is rejected with "%s"', async (description) => {
+    created = false;
+    fetchMock
+      .mockResolvedValueOnce(missing())
+      .mockResolvedValueOnce(rejection(description))
+      .mockResolvedValueOnce(missing());
+    expect((await refund()).refund?.status).toBe('PENDING');
+    expect(methods()).toEqual(['GET', 'POST', 'GET']);
+    expect(recorded()).toHaveLength(0);
+  });
+
+  it.each([
+    'Duplicate receipt found for this refund request.',
+    'Request failed because another payment operation is in progress.',
+  ])('stays pending when the first attempt is rejected with "%s"', async (description) => {
+    fetchMock
+      .mockResolvedValueOnce(rejection(description))
+      .mockResolvedValueOnce(missing());
+    expect((await refund()).refund?.status).toBe('PENDING');
+    expect(recorded()).toHaveLength(0);
+  });
+
+  it('records FAILED and throws 502 when the resend is definitely rejected', async () => {
+    created = false;
+    const reason = 'Your account does not have enough balance to carry out the refund operation.';
+    fetchMock
+      .mockResolvedValueOnce(missing())
+      .mockResolvedValueOnce(rejection(reason))
+      .mockResolvedValueOnce(missing());
     await expect(refund()).rejects.toMatchObject({
       statusCode: 502,
-      message: 'Razorpay refund failed: Razorpay has no record of this refund',
+      message: `Razorpay refund failed: ${reason}`,
     });
-    expect(methods()).toEqual(['GET']);
     expect(recorded()[0]).toMatchObject({ p_status: 'FAILED', p_provider_refund_id: null });
   });
 
-  it('keeps a recent unconfirmed refund pending, without a POST', async () => {
-    created = false;
-    fetchMock.mockResolvedValueOnce(json({ items: [] }));
-    expect((await refund()).refund?.status).toBe('PENDING');
-    expect(methods()).toEqual(['GET']);
-    expect(recorded()).toHaveLength(0);
+  it('records FAILED when the first attempt finds the payment already refunded', async () => {
+    fetchMock
+      .mockResolvedValueOnce(rejection('The payment has been fully refunded already.'))
+      .mockResolvedValueOnce(missing());
+    await expect(refund()).rejects.toMatchObject({ statusCode: 502 });
+    expect(recorded()[0]).toMatchObject({ p_status: 'FAILED', p_provider_refund_id: null });
   });
 
   it.each([

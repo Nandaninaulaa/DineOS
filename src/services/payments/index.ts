@@ -810,9 +810,6 @@ export async function listAdminPayments(
   });
 }
 
-// Well past the 15 s request timeout, so a refund still missing at Razorpay never reached it.
-const UNCONFIRMED_REFUND_MS = 2 * 60 * 1000;
-
 export async function refundPaymentRecord(
   actor: ActiveMembershipContext,
   paymentId: string,
@@ -898,24 +895,23 @@ export async function refundPaymentRecord(
     };
     const lookup = () =>
       findRazorpayRefund({ ...request, providerRefundId: refund.providerRefundId });
-    const create = async () => {
-      const created = await createRazorpayRefund(request);
-      if (created.kind !== 'rejected') return created;
-      // Some 400s ("duplicate receipt", "already processed") mean an earlier refund exists.
+    // Rejections that may describe our own earlier attempt rather than prove that it failed.
+    const mayBeOurs = reserved.created
+      ? /duplicate receipt|in progress/i
+      : /duplicate receipt|in progress|already|captured|greater than/i;
+    const send = async () => {
+      const sent = await createRazorpayRefund(request);
+      if (sent.kind !== 'rejected') return sent;
       const existing = await lookup();
-      return existing.kind === 'missing' ? created : existing;
+      if (existing.kind !== 'missing') return existing;
+      return mayBeOurs.test(sent.reason) ? existing : sent;
     };
-
-    // Only the first request may move money. Repeats just look, because the refund could
-    // meanwhile have been issued from the Razorpay dashboard.
-    const check = async () => {
+    // A repeat looks first, then resends with the same key, so Razorpay does not create a second refund.
+    const resolve = async () => {
       const found = await lookup();
-      const settled = Date.now() - Date.parse(reserved.refund.created_at) > UNCONFIRMED_REFUND_MS;
-      return found.kind === 'missing' && !refund.providerRefundId && settled
-        ? { kind: 'rejected' as const, reason: 'Razorpay has no record of this refund' }
-        : found;
+      return found.kind === 'missing' && !refund.providerRefundId ? send() : found;
     };
-    const outcome = reserved.created ? await create() : await check();
+    const outcome = reserved.created ? await send() : await resolve();
 
     // An unknown or missing outcome is left PENDING: the money may already have moved.
     if (outcome.kind !== 'unknown' && outcome.kind !== 'missing') {
