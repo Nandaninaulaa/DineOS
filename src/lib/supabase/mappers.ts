@@ -1,3 +1,4 @@
+import { normalizeLanguageConfig } from '@/lib/i18n/locales';
 import type {
   AlertModel,
   BillSplitModel,
@@ -83,6 +84,7 @@ export function mapRestaurant(row: DbRestaurantRow): RestaurantModel {
     taxConfig: row.tax_config,
     paymentConfig: row.payment_config,
     orderingPreferences: row.ordering_preferences,
+    languageConfig: normalizeLanguageConfig(row.language_config),
     onboardingProgress: row.onboarding_progress,
     orderSequence: Number(row.order_sequence),
     isActive: row.is_active,
@@ -189,6 +191,7 @@ export function mapParticipant(row: DbTableSessionParticipantRow): TableSessionP
 
 export function mapCategory(row: DbMenuCategoryRow): MenuCategoryModel {
   return {
+    translations: row.translations ?? {},
     id: row.id,
     restaurantId: row.restaurant_id,
     name: row.name,
@@ -203,6 +206,7 @@ export function mapCategory(row: DbMenuCategoryRow): MenuCategoryModel {
 
 export function mapMenuItem(row: DbMenuItemRow): MenuItemModel {
   return {
+    translations: row.translations ?? {},
     id: row.id,
     restaurantId: row.restaurant_id,
     categoryId: row.category_id,
@@ -223,6 +227,7 @@ export function mapMenuItem(row: DbMenuItemRow): MenuItemModel {
 
 export function mapCustomization(row: DbMenuItemCustomizationRow): MenuItemCustomizationModel {
   return {
+    translations: row.translations ?? {},
     id: row.id,
     restaurantId: row.restaurant_id,
     menuItemId: row.menu_item_id,
@@ -257,6 +262,7 @@ export function mapOrder(row: DbOrderRow): OrderModel {
     paymentStatus: row.payment_status,
     preferredPaymentMethod: row.preferred_payment_method,
     specialInstructions: row.special_instructions,
+    idempotencyKey: row.idempotency_key ?? null,
     inventoryDeductedAt: row.inventory_deducted_at,
     inventoryRestoredAt: row.inventory_restored_at,
     createdAt: row.created_at,

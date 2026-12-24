@@ -24,7 +24,9 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
    1. `supabase/migrations/00002_restroos_production_schema_and_rls.sql` — provisions all 32 multi-tenant tables, enums, composite & partial unique indexes, strict Row Level Security policies, Realtime publications, and Storage buckets (`receipts`, `menu-images`).
    2. `supabase/migrations/00003_supabase_rpc_functions.sql` — provisions `SECURITY DEFINER` PostgreSQL RPC functions (locked strictly to `service_role`) for ACID multi-table transactions, atomic order numbering, inventory deduction/restoration, concurrency-safe table sessions, cash confirmation, bill splitting, and Razorpay webhook reconciliation.
    3. `supabase/migrations/00004_validate_split_participant_reconcile.sql` — updates `internal_reconcile_payment_success()` so a split participant can only be settled against the order and restaurant its parent bill split belongs to. Existing databases only need to run this file.
-   4. `supabase/migrations/00006_razorpay_refund_confirmation.sql` — adds the `payment_refunds` table and refund RPCs, so Razorpay refunds count only once Razorpay confirms them. Run it before deploying the matching application code.
+   4. `supabase/migrations/00005_customer_localization.sql` — adds customer localization settings.
+   5. `supabase/migrations/00006_razorpay_refund_confirmation.sql` — adds the `payment_refunds` table and refund RPCs, so Razorpay refunds count only once Razorpay confirms them. Run it before deploying the matching application code.
+   6. `supabase/migrations/00008_reservations_waitlist.sql` — adds the reservation and waitlist workflow.
 
    For Razorpay, point a webhook at `/api/payments/razorpay/webhook` and subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed` and `refund.failed`.
 
@@ -62,6 +64,9 @@ For bugs and feature ideas, use the GitHub issue templates. For code changes, op
 - [Support](./SUPPORT.md)
 - [Deployment guide](./DEPLOYMENT.md)
 - [Architecture guide](./docs/ARCHITECTURE.md)
+- [Supplier and purchase-order guide](./docs/PROCUREMENT.md)
+- [Reservations and waitlist](./docs/RESERVATIONS.md)
+- [Staff scheduling](./docs/STAFF_SCHEDULING.md)
 
 ## Project status
 

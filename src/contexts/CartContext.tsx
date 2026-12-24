@@ -1,8 +1,10 @@
 'use client';
 
+import type { MenuTranslations } from '@/lib/i18n/locales';
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export interface CartCustomization {
+  translations?: MenuTranslations;
   id: string;
   groupName: string;
   optionType: 'VARIANT' | 'ADDON';
@@ -11,6 +13,7 @@ export interface CartCustomization {
 }
 
 export interface CartMenuItem {
+  translations?: MenuTranslations;
   id: string;
   name: string;
   pricePaise: number;
