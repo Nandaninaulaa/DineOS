@@ -3,8 +3,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { formatINR } from '@/lib/utils';
+import { KitchenPreparation } from './kitchen-preparation';
 import { WeekdayDemand } from './weekday-demand';
 import type { aggregateWeekdayDemand } from '@/services/analytics/logic';
+import type { aggregateKitchenPreparation } from '@/services/analytics/kitchen-preparation';
 import {
   analyticsCsvFilename,
   applyAnalyticsLoadResult,
@@ -18,6 +20,7 @@ import {
 
 interface AnalyticsData {
   weekdayDemand: ReturnType<typeof aggregateWeekdayDemand> | null;
+  kitchenPreparation: ReturnType<typeof aggregateKitchenPreparation> & { active: Array<{ status: string; count: number }> };
   verifiedRevenuePaise: number;
   totalOrders: number;
   validOrdersCount: number;
@@ -364,6 +367,7 @@ export default function AdminAnalyticsPage() {
             </Card>
           </div>
 
+          {analytics.kitchenPreparation && <KitchenPreparation report={analytics.kitchenPreparation} />}
           {analytics.weekdayDemand && <WeekdayDemand demand={analytics.weekdayDemand} />}
 
           {/* Peak Hours */}

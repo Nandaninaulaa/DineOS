@@ -216,7 +216,7 @@ function csvCell(value: string | number | null | undefined): string {
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-const csvRow = (cells: Array<string | number | null | undefined>) => cells.map(csvCell).join(',');
+export const csvRow = (cells: Array<string | number | null | undefined>) => cells.map(csvCell).join(',');
 // Money stays as plain 2dp rupees (from the source paise), not the formatted
 // display string, so spreadsheets can sum it.
 const rupees = (paise: number) => (paise / 100).toFixed(2);
