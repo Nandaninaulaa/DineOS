@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BellRing,
   ClipboardList,
+  Clock3,
   LayoutGrid,
   LogOut,
   ShieldCheck,
@@ -41,6 +42,7 @@ export function StaffShell({
     { href: '/staff/tables', label: 'Tables', icon: Table2 },
     { href: '/staff/requests', label: 'Requests', icon: BellRing },
     { href: '/staff/orders', label: 'Orders', icon: ClipboardList },
+    { href: '/staff/attendance', label: 'Attendance', icon: Clock3 },
   ];
 
   return (
