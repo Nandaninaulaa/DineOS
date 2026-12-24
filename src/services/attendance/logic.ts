@@ -64,3 +64,59 @@ export function restaurantDateKey(value: string, timezone: string): string {
   const part = (type: string) => parts.find((item) => item.type === type)?.value || '';
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
+
+function utcAtLocalMidnight(dayKey: string, timezone: string): number {
+  const target = Date.parse(`${dayKey}T00:00:00.000Z`);
+  let guess = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+    const wallTime = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    guess = target - (wallTime - guess);
+  }
+  return guess;
+}
+
+function nextDateKey(dayKey: string): string {
+  const date = new Date(`${dayKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+export function calculateDailyWorkedMinutes(
+  clockInAt: string,
+  clockOutAt: string | null,
+  breaks: AttendanceBreak[],
+  timezone: string,
+  asOfMs = Date.now()
+): Map<string, number> {
+  const start = Date.parse(clockInAt);
+  const end = clockOutAt ? Date.parse(clockOutAt) : asOfMs;
+  const result = new Map<string, number>();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return result;
+
+  let cursor = start;
+  while (cursor < end) {
+    const dayKey = restaurantDateKey(new Date(cursor).toISOString(), timezone);
+    const nextMidnight = utcAtLocalMidnight(nextDateKey(dayKey), timezone);
+    const segmentEnd = Math.min(end, nextMidnight > cursor ? nextMidnight : cursor + 60_000);
+    let breakMs = 0;
+    for (const item of breaks) {
+      const breakStart = Date.parse(item.startedAt);
+      const breakEnd = item.endedAt ? Date.parse(item.endedAt) : asOfMs;
+      if (Number.isFinite(breakStart) && Number.isFinite(breakEnd)) {
+        breakMs += Math.max(0, Math.min(segmentEnd, breakEnd) - Math.max(cursor, breakStart));
+      }
+    }
+    result.set(dayKey, (result.get(dayKey) || 0) + Math.max(0, segmentEnd - cursor - breakMs));
+    cursor = segmentEnd;
+  }
+
+  for (const [dayKey, milliseconds] of result) {
+    result.set(dayKey, Math.floor(milliseconds / 60_000));
+  }
+  return result;
+}
