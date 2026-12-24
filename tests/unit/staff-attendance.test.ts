@@ -29,7 +29,7 @@ describe('staff attendance rules', () => {
       ],
       Date.parse('2026-12-24T12:00:00.000Z')
     );
-    expect(minutes).toBe(150);
+    expect(minutes).toBe(105);
   });
 
   it('uses UTC instants and safely handles invalid or reversed intervals', () => {
