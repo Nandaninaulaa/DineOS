@@ -60,7 +60,7 @@ ALTER TABLE public.menu_items ADD CONSTRAINT menu_items_availability_windows_val
 -- Timezone is deliberately taken from the owning restaurant. PostgreSQL AT TIME ZONE
 -- resolves DST and midnight on the *actual* transaction instant, never the client clock.
 CREATE OR REPLACE FUNCTION public.menu_item_in_service_window(
-  p_schedule jsonb, p_timezone text, p_at timestamptz DEFAULT transaction_timestamp()
+  p_schedule jsonb, p_timezone text, p_at timestamptz DEFAULT clock_timestamp()
 ) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=public AS $$
 DECLARE
   local_time timestamp;
@@ -136,7 +136,7 @@ BEGIN
   IF NOT FOUND OR dish.is_archived OR NOT dish.is_available THEN
     RAISE EXCEPTION 'RESTRO_ERR:409:Menu item is unavailable.' USING ERRCODE='P0001';
   END IF;
-  IF NOT public.menu_item_in_service_window(dish.availability_windows, dish.timezone) THEN
+  IF NOT public.menu_item_in_service_window(dish.availability_windows, dish.timezone, clock_timestamp()) THEN
     RAISE EXCEPTION 'RESTRO_ERR:409:Menu item is outside its scheduled serving hours.' USING ERRCODE='P0001';
   END IF;
   RETURN NEW;
