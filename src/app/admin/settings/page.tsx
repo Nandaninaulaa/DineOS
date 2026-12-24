@@ -25,6 +25,8 @@ interface RestaurantSettingsPayload {
     cgstPercent?: number;
     sgstPercent?: number;
     pricesIncludeTax?: boolean;
+    serviceChargeApplyAfterDiscount?: boolean;
+    discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; minimumSubtotalPaise?: number; startsAt?: string | null; endsAt?: string | null; requiresCustomer?: boolean }>;
   };
   paymentConfig: {
     allowCash: boolean;
@@ -228,6 +230,48 @@ export default function AdminSettingsPage() {
                 })
               }
             />
+          </div>
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-[#171717]/10 px-3.5 py-3 text-sm">
+            <span>Calculate service charge after discounts</span>
+            <input type="checkbox" disabled={!canEdit}
+              checked={form.taxConfig.serviceChargeApplyAfterDiscount ?? true}
+              onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, serviceChargeApplyAfterDiscount: e.target.checked } })}
+              className="h-4 w-4 accent-[#c2410c]" />
+          </label>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-medium text-[#171717]">Discount rules</h3>
+                <p className="text-xs text-[#737373]">Only the highest-priority eligible rule is applied. Amounts are rounded to the nearest paise.</p>
+              </div>
+              {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setForm({
+                ...form,
+                taxConfig: { ...form.taxConfig, discountRules: [...(form.taxConfig.discountRules ?? []), {
+                  id: crypto.randomUUID(), label: 'New discount', enabled: false, type: 'PERCENTAGE', value: 10, priority: 100,
+                }] },
+              })}>Add rule</Button>}
+            </div>
+            {(form.taxConfig.discountRules ?? []).map((rule, index) => (
+              <div key={rule.id} className="grid gap-3 rounded-lg border border-[#171717]/10 p-3 sm:grid-cols-2">
+                <Input label="Rule label" disabled={!canEdit} value={rule.label}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, label: e.target.value } : item) } })} />
+                <Select label="Discount type" disabled={!canEdit} value={rule.type}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, type: e.target.value as 'PERCENTAGE' | 'FIXED' } : item) } })}>
+                  <option value="PERCENTAGE">Percentage</option><option value="FIXED">Fixed (paise)</option>
+                </Select>
+                <Input label={rule.type === 'PERCENTAGE' ? 'Discount (%)' : 'Discount (paise)'} type="number" min="0" step="1" disabled={!canEdit} value={rule.value}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, value: Number(e.target.value) } : item) } })} />
+                <Input label="Priority (higher wins)" type="number" min="0" step="1" disabled={!canEdit} value={rule.priority}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, priority: Number(e.target.value) } : item) } })} />
+                <Input label="Minimum order value (paise)" type="number" min="0" step="1" disabled={!canEdit} value={rule.minimumSubtotalPaise ?? ''}
+                  onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, minimumSubtotalPaise: e.target.value ? Number(e.target.value) : undefined } : item) } })} />
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canEdit} checked={rule.enabled}
+                    onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, enabled: e.target.checked } : item) } })} /> Enabled</label>
+                  {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).filter((item) => item.id !== rule.id) } })}>Remove</Button>}
+                </div>
+              </div>
+            ))}
           </div>
         </Card>
 
