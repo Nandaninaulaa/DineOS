@@ -240,6 +240,7 @@ export const upsertRecipeSchema = z.object({
     z.object({
       ingredientId: z.string().uuid(),
       quantityRequired: z.coerce.number().positive('Quantity must be greater than zero'),
+      quantityUnit: z.string().trim().min(1).max(20).optional(),
     })
   ),
 });
