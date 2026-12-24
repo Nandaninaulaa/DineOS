@@ -14,13 +14,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={{ toast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[100] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2">
         {toasts.map((t) => (
-          <div key={t.id} className="flex gap-3 rounded-2xl border bg-white p-4 shadow-xl">
-            {t.kind === 'success' && <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-green-600" />}
-            {t.kind === 'error' && <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />}
-            {t.kind === 'info' && <Info className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />}
-            <div className="min-w-0"><p className="text-sm font-bold text-stone-900">{t.title}</p>{t.msg && <p className="text-sm text-stone-500">{t.msg}</p>}</div>
+          <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'} aria-atomic="true" className="flex gap-3 rounded-2xl border bg-white p-4 shadow-xl">
+            {t.kind === 'success' && <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-green-600" />}
+            {t.kind === 'error' && <XCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />}
+            {t.kind === 'info' && <Info aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />}
+            <div className="min-w-0"><p className="text-sm font-bold text-stone-900">{t.title}</p>{t.msg && <p className="text-sm text-stone-700">{t.msg}</p>}</div>
           </div>
         ))}
       </div>
