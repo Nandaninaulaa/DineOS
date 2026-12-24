@@ -5,6 +5,7 @@ import { jsonError } from '@/lib/http/responses';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
 import { getRestaurantAnalytics, getRestaurantTimeZone } from '@/services/analytics';
 import { resolveAnalyticsRange } from '@/services/analytics/logic';
+import { getKitchenPreparation } from '@/services/analytics/kitchen-preparation-data';
 
 export async function GET(request: Request) {
   try {
@@ -26,10 +27,13 @@ export async function GET(request: Request) {
     if (!resolved.ok) throw new DomainError(resolved.error, 400);
 
     const { from, to, preset, label } = resolved.range;
-    const analytics = await getRestaurantAnalytics(actor.restaurantId, { from, to, timeZone });
+    const [analytics, kitchenPreparation] = await Promise.all([
+      getRestaurantAnalytics(actor.restaurantId, { from, to, timeZone }),
+      getKitchenPreparation(actor.restaurantId, { from, to }, timeZone),
+    ]);
     return NextResponse.json({
       range: { from: from.toISOString(), to: to.toISOString(), preset, label, timeZone },
-      analytics,
+      analytics: { ...analytics, kitchenPreparation },
     });
   } catch (err) {
     return jsonError(err);

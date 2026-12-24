@@ -3,6 +3,7 @@ import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
+import { hashToken } from '@/lib/security/crypto';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import {
   mapCustomization,
@@ -23,11 +24,16 @@ import {
 import { createOrTouchAlert, listFloorAlerts, listKitchenStockAlerts } from '@/services/alerts';
 import {
   buildAlertDedupeKey,
+  buildOrderActorKey,
   calculateOrderPricing,
   canTransitionOrderStatus,
+  isOrderIdempotencyExpired,
   KITCHEN_ACTIVE_STATUSES,
   KITCHEN_HISTORY_STATUSES,
+  ORDER_IDEMPOTENCY_TTL_SECONDS,
   projectOrderForKitchen,
+  resolveOrderIdempotencyKey,
+  serializeCanonicalOrderPayload,
   validateCustomizationSelections,
   type OrderStatus,
   type PaymentStatus,
@@ -37,6 +43,7 @@ import { estimateOrderPreparation } from '@/services/orders/preparation-estimate
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
+  DbOrderIdempotencyKeyRow,
   DbOrderItemRow,
   DbOrderRow,
   DbOrderStatusHistoryRow,
@@ -57,11 +64,18 @@ export interface ValidatedDiningSessionInput {
   guestSessionId: string | null;
 }
 
+export interface PlaceCustomerOrderResult {
+  order: ReturnType<typeof mapOrder>;
+  idempotentReplay: boolean;
+  idempotencyKey: string | null;
+}
+
 export async function placeCustomerOrder(
   dining: ValidatedDiningSessionInput,
   rawInput: unknown,
-  ipAddress?: string | null
-) {
+  ipAddress?: string | null,
+  headerIdempotencyKey?: string | null
+): Promise<PlaceCustomerOrderResult> {
   const rl = await checkRateLimit(`place-order:${dining.tableSessionId}:${ipAddress || 'local'}`, {
     limit: 20,
     windowSeconds: 300,
@@ -75,6 +89,14 @@ export async function placeCustomerOrder(
     throw new DomainError(parsed.error.issues[0]?.message || 'Invalid order request', 400);
   }
   const input = parsed.data;
+  const resolvedKey = resolveOrderIdempotencyKey({
+    headerKey: headerIdempotencyKey,
+    bodyKey: input.idempotencyKey,
+  });
+  if (!resolvedKey.ok) {
+    throw new DomainError(resolvedKey.message, 400);
+  }
+  const idempotencyKey = resolvedKey.key;
   const db = requireSupabaseDb();
   const itemIds = Array.from(new Set(input.items.map((i) => i.menuItemId)));
 
@@ -127,6 +149,52 @@ export async function placeCustomerOrder(
   }
   if (input.paymentMethod === 'UPI' && !restaurant.paymentConfig.allowOnline) {
     throw new DomainError('Online UPI payments are not enabled at this restaurant.', 400);
+  }
+
+  const actorKey = buildOrderActorKey(dining.customerId, dining.guestSessionId, sessionRow.id);
+  const payloadHash = idempotencyKey ? hashToken(serializeCanonicalOrderPayload(input)) : null;
+
+  if (idempotencyKey && payloadHash) {
+    const existingIdem = unwrapMaybe(
+      await db
+        .from('order_idempotency_keys')
+        .select('*')
+        .eq('restaurant_id', restaurant.id)
+        .eq('table_session_id', sessionRow.id)
+        .eq('actor_key', actorKey)
+        .eq('idempotency_key', idempotencyKey)
+        .maybeSingle<DbOrderIdempotencyKeyRow>(),
+      'placeOrderIdempotencyLookup'
+    );
+
+    if (existingIdem && !isOrderIdempotencyExpired(existingIdem.expires_at)) {
+      if (existingIdem.payload_hash !== payloadHash) {
+        throw new DomainError('Idempotency key cannot be reused with different order details.', 409);
+      }
+      if (existingIdem.status === 'COMPLETED' && existingIdem.order_id) {
+        const existingOrderRow = unwrapMaybe(
+          await db
+            .from('orders')
+            .select('*')
+            .eq('id', existingIdem.order_id)
+            .eq('restaurant_id', restaurant.id)
+            .maybeSingle<DbOrderRow>(),
+          'placeOrderIdempotencyReplayOrder'
+        );
+        if (existingOrderRow) {
+          return {
+            order: mapOrder(existingOrderRow),
+            idempotentReplay: true,
+            idempotencyKey,
+          };
+        }
+      } else {
+        throw new DomainError(
+          'This order submission is already in progress. Please retry shortly.',
+          409
+        );
+      }
+    }
   }
 
   const [dbMenuRows, dbCustRows] = await Promise.all([
@@ -219,6 +287,7 @@ export async function placeCustomerOrder(
       newQty: number;
       threshold: number;
     }>;
+    idempotentReplay?: boolean;
   }>(
     await db.rpc('rpc_place_customer_order', {
       p_restaurant_id: restaurant.id,
@@ -243,11 +312,21 @@ export async function placeCustomerOrder(
         specialInstructions: line.specialInstructions,
         totalPricePaise: line.totalPricePaise,
       })),
+      p_idempotency_key: idempotencyKey,
+      p_payload_hash: payloadHash,
+      p_ttl_seconds: ORDER_IDEMPOTENCY_TTL_SECONDS,
     }),
     'rpc_place_customer_order'
   );
 
   const createdOrder = mapOrder(rpcRes.order);
+  if (rpcRes.idempotentReplay) {
+    return {
+      order: createdOrder,
+      idempotentReplay: true,
+      idempotencyKey,
+    };
+  }
 
   for (const ls of rpcRes.lowStockTriggered ?? []) {
     await createOrTouchAlert({
@@ -275,7 +354,11 @@ export async function placeCustomerOrder(
     console.error('[Receipt auto-gen on order]', e)
   );
 
-  return createdOrder;
+  return {
+    order: createdOrder,
+    idempotentReplay: false,
+    idempotencyKey,
+  };
 }
 
 export async function listCustomerOrders(params: {

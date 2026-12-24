@@ -189,6 +189,10 @@ are issued from the admin console.
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.
 
+Customer order creation (`POST /api/customer/orders`) uses the same database-backed
+idempotency pattern via `order_idempotency_keys` and `rpc_place_customer_order`;
+see [Order Idempotency](./ORDER_IDEMPOTENCY.md) for key lifecycle, TTL, and concurrency guarantees.
+
 ## Realtime updates
 
 Portals stay live through Supabase Realtime. `src/hooks/useRestaurantRealtime.ts`
