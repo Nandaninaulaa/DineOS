@@ -216,3 +216,24 @@ REVOKE ALL ON FUNCTION public.rpc_adjust_inventory_stock_with_reason(
 GRANT EXECUTE ON FUNCTION public.rpc_adjust_inventory_stock_with_reason(
   UUID, UUID, UUID, UUID, stock_movement_type, NUMERIC, NUMERIC, TEXT, TEXT, TEXT
 ) TO service_role;
+
+
+-- Keep movement history append-only. Referential cascades may still remove
+-- dependent rows when a tenant or ingredient is deleted.
+CREATE OR REPLACE FUNCTION public.reject_stock_movement_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'Stock movement history is immutable.' USING ERRCODE = '55000';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS stock_movements_append_only ON public.stock_movements;
+CREATE TRIGGER stock_movements_append_only
+  BEFORE UPDATE OR DELETE ON public.stock_movements
+  FOR EACH ROW EXECUTE FUNCTION public.reject_stock_movement_mutation();
