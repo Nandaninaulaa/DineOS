@@ -53,6 +53,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/admin/receipts', label: 'Receipts', icon: Receipt },
   { href: '/admin/feedback', label: 'Feedback', icon: Star },
   { href: '/admin/alerts', label: 'Alerts', icon: Bell },
+  { href: '/notification-preferences', label: 'Notification preferences', icon: Bell },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/admin/settings', label: 'Settings', icon: Settings, ownerOnly: true },
 ];

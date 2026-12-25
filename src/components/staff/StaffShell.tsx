@@ -44,6 +44,7 @@ export function StaffShell({
     { href: '/staff/reservations', label: 'Reservations', icon: CalendarDays },
     { href: '/staff/requests', label: 'Requests', icon: BellRing },
     { href: '/staff/orders', label: 'Orders', icon: ClipboardList },
+    { href: '/notification-preferences', label: 'Notifications', icon: BellRing },
   ];
 
   return (

@@ -16,6 +16,7 @@ import {
 import { Badge, Button, Card, EmptyState, Modal, Select, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
+import { useNotificationDelivery } from '@/hooks/useNotificationDelivery';
 import { cn, elapsedLabel, formatDateTime, formatINR } from '@/lib/utils';
 import { ORDER_STATUS_LABELS, type OrderStatus } from '@/services/orders/logic';
 
@@ -80,6 +81,7 @@ interface FloorOverviewPayload {
   tables: FloorTable[];
   orders: FloorOrder[];
   alerts: FloorAlert[];
+  notificationEvents?: Array<{ id: string; type: string; title: string }>;
 }
 
 function alertBadgeMeta(type: FloorAlert['type']): { label: string; tone: 'red' | 'amber' | 'green' | 'blue' | 'accent' | 'neutral' } {
@@ -111,6 +113,7 @@ export function FloorDashboardClient({
   mode?: 'grid' | 'requests' | 'orders';
 }) {
   const { toast } = useToast();
+  const deliverNotifications = useNotificationDelivery();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<FloorOverviewPayload>({ tables: [], orders: [], alerts: [] });
 
@@ -127,11 +130,12 @@ export function FloorDashboardClient({
       const json = await res.json();
       if (res.ok) {
         setData(json);
+        if (json.notificationPreferences) deliverNotifications(json.notificationEvents ?? [], json.notificationPreferences);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [deliverNotifications]);
 
   useEffect(() => {
     void loadFloor();
@@ -278,7 +282,7 @@ export function FloorDashboardClient({
   }, [data.tables, occupancyFilter, sectionFilter]);
 
   const floorPriorityAlerts = useMemo(() => {
-    const priorityOrder = ['PAYMENT_FAILED', 'ORDER_READY', 'CALL_WAITER', 'BILL_REQUEST', 'NEW_ORDER'];
+    const priorityOrder = ['PAYMENT_FAILED', 'ORDER_DELAYED', 'ORDER_READY', 'CALL_WAITER', 'BILL_REQUEST', 'NEW_ORDER'];
     return [...data.alerts].sort((a, b) => {
       const ia = priorityOrder.indexOf(a.type);
       const ib = priorityOrder.indexOf(b.type);
@@ -392,6 +396,10 @@ export function FloorDashboardClient({
 
   return (
     <div className="space-y-6">
+      {data.notificationEvents?.filter(event =>
+        (event.type === 'PAYMENT_FAILED' || event.type === 'ORDER_DELAYED') &&
+        !data.alerts.some(alert => alert.id === event.id)
+      ).map(event => <div key={event.id} role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{event.title}</div>)}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium tracking-tight text-[#171717]">
@@ -438,7 +446,10 @@ export function FloorDashboardClient({
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(mode === 'requests' ? floorPriorityAlerts : floorPriorityAlerts.slice(0, 6)).map(
+              {(mode === 'requests' ? floorPriorityAlerts : [
+                ...floorPriorityAlerts.filter(a => a.type === 'PAYMENT_FAILED' || a.type === 'ORDER_DELAYED'),
+                ...floorPriorityAlerts.filter(a => a.type !== 'PAYMENT_FAILED' && a.type !== 'ORDER_DELAYED').slice(0, 6),
+              ]).map(
                 (alert) => {
                   const meta = alertBadgeMeta(alert.type);
                   return (
