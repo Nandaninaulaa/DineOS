@@ -155,6 +155,13 @@ function checkMemoryDev(
   };
 }
 
+const RATE_LIMIT_LUA_SCRIPT = [
+  "local count = redis.call('INCR', KEYS[1])",
+  "redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]), 'NX')",
+  "local ttl = redis.call('TTL', KEYS[1])",
+  'return {count, ttl}',
+].join('\n');
+
 async function checkUpstashAtomic(
   url: string,
   token: string,
@@ -170,18 +177,14 @@ async function checkUpstashAtomic(
   const cleanUrl = url.replace(/\/+$/, '');
 
   try {
-    const res = await fetchFn(`${cleanUrl}/pipeline`, {
+    const res = await fetchFn(cleanUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      // Atomic per-key increment + fixed-window expiry set only on first hit + TTL read
-      body: JSON.stringify([
-        ['INCR', redisKey],
-        ['EXPIRE', redisKey, windowSeconds, 'NX'],
-        ['TTL', redisKey],
-      ]),
+      // Single atomic Redis EVAL: increment + NX expiry + TTL read with no interleaving.
+      body: JSON.stringify(['EVAL', RATE_LIMIT_LUA_SCRIPT, '1', redisKey, String(windowSeconds)]),
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -191,23 +194,21 @@ async function checkUpstashAtomic(
     }
 
     const payload = (await res.json()) as unknown;
-    if (!Array.isArray(payload) || payload.length < 3) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return failClosedResult(limit, now, 'store_error');
     }
 
-    const countEntry = payload[0] as { result?: unknown; error?: unknown } | undefined;
-    const expireEntry = payload[1] as { result?: unknown; error?: unknown } | undefined;
-    const ttlEntry = payload[2] as { result?: unknown; error?: unknown } | undefined;
-    if (countEntry?.error || expireEntry?.error || ttlEntry?.error) {
+    const { result, error } = payload as { result?: unknown; error?: unknown };
+    if (error || !Array.isArray(result) || result.length < 2) {
       return failClosedResult(limit, now, 'store_error');
     }
 
-    const count = Number(countEntry?.result);
+    const count = Number(result[0]);
     if (!Number.isFinite(count) || count < 1) {
       return failClosedResult(limit, now, 'store_error');
     }
 
-    const rawTtl = Number(ttlEntry?.result);
+    const rawTtl = Number(result[1]);
     if (!Number.isFinite(rawTtl) || rawTtl < 0) {
       return failClosedResult(limit, now, 'store_error');
     }

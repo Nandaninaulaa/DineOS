@@ -14,62 +14,57 @@ interface StoredEntry {
 }
 
 /**
- * Simulates a shared atomic Upstash Redis REST `/pipeline` endpoint backing
- * multiple independent application instances.
+ * Simulates a shared atomic Upstash Redis REST `EVAL` endpoint backing
+ * multiple independent application instances, with optional async network jitter.
  */
-function createSharedAtomicUpstashMock(clock: () => number) {
+function createSharedAtomicUpstashMock(clock: () => number, jitterMs = 0) {
   const store = new Map<string, StoredEntry>();
   const seenKeys: string[] = [];
+  const seenEndpoints: string[] = [];
 
   const fetchFn: typeof fetch = async (input, init) => {
     const url = String(input);
-    if (!url.endsWith('/pipeline')) {
+    seenEndpoints.push(url);
+    const parsedUrl = new URL(url);
+    if (parsedUrl.pathname !== '/' && parsedUrl.pathname !== '') {
       return new Response('Not found', { status: 404 });
     }
-    const commands = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
-    const now = clock();
-    const responses: Array<{ result: number }> = [];
-
-    for (const cmd of commands) {
-      const op = String(cmd[0]).toUpperCase();
-      const key = String(cmd[1]);
-      if (op === 'INCR') {
-        seenKeys.push(key);
-        const existing = store.get(key);
-        if (!existing || existing.expiresAtMs <= now) {
-          store.set(key, { count: 1, expiresAtMs: 0 });
-          responses.push({ result: 1 });
-        } else {
-          existing.count += 1;
-          responses.push({ result: existing.count });
-        }
-      } else if (op === 'EXPIRE') {
-        const seconds = Number(cmd[2]);
-        const nx = String(cmd[3] ?? '').toUpperCase() === 'NX';
-        const existing = store.get(key);
-        if (existing && (!nx || existing.expiresAtMs === 0)) {
-          existing.expiresAtMs = now + seconds * 1000;
-          responses.push({ result: 1 });
-        } else {
-          responses.push({ result: 0 });
-        }
-      } else if (op === 'TTL') {
-        const existing = store.get(key);
-        if (!existing || existing.expiresAtMs <= now) {
-          responses.push({ result: -2 });
-        } else {
-          responses.push({ result: Math.max(1, Math.ceil((existing.expiresAtMs - now) / 1000)) });
-        }
-      }
+    if (jitterMs > 0) {
+      await new Promise((r) => setTimeout(r, Math.floor(Math.random() * jitterMs)));
     }
 
-    return new Response(JSON.stringify(responses), {
+    const cmd = JSON.parse(String(init?.body ?? '[]')) as Array<string | number>;
+    if (String(cmd[0]).toUpperCase() !== 'EVAL' || String(cmd[2]) !== '1') {
+      return new Response(JSON.stringify({ error: 'ERR invalid EVAL payload' }), { status: 200 });
+    }
+
+    const key = String(cmd[3]);
+    const windowSeconds = Number(cmd[4]);
+    const now = clock();
+
+    // Atomic single-script execution in Redis: INCR -> EXPIRE NX -> TTL
+    seenKeys.push(key);
+    const existing = store.get(key);
+    let count: number;
+    let expiresAtMs: number;
+    if (!existing || existing.expiresAtMs <= now) {
+      count = 1;
+      expiresAtMs = now + windowSeconds * 1000;
+      store.set(key, { count, expiresAtMs });
+    } else {
+      existing.count += 1;
+      count = existing.count;
+      expiresAtMs = existing.expiresAtMs;
+    }
+
+    const ttl = Math.max(1, Math.ceil((expiresAtMs - now) / 1000));
+    return new Response(JSON.stringify({ result: [count, ttl] }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
   };
 
-  return { fetchFn, seenKeys, store };
+  return { fetchFn, seenKeys, seenEndpoints, store };
 }
 
 const upstashEnv = {
@@ -189,7 +184,7 @@ describe('distributed rate limiter (#51)', () => {
     expect(res.headers.get('X-RateLimit-Backend')).toBe('unavailable');
 
     const badJsonFetch: typeof fetch = async () =>
-      new Response(JSON.stringify([{ error: 'ERR oops' }]), { status: 200 });
+      new Response(JSON.stringify({ error: 'ERR oops' }), { status: 200 });
     const badJson = await checkRateLimit('login:ip1', {
       limit: 5,
       windowSeconds: 60,
@@ -200,12 +195,9 @@ describe('distributed rate limiter (#51)', () => {
     expect(badJson.unavailable).toBe(true);
     expect(badJson.reason).toBe('store_error');
 
-    // Partial failure: INCR and TTL succeed, but EXPIRE returns an error.
+    // Malformed EVAL result (missing TTL element).
     const partialFailFetch: typeof fetch = async () =>
-      new Response(
-        JSON.stringify([{ result: 1 }, { error: 'ERR expire failed' }, { result: -1 }]),
-        { status: 200 }
-      );
+      new Response(JSON.stringify({ result: [1] }), { status: 200 });
     const partialFail = await checkRateLimit('login:ip1', {
       limit: 5,
       windowSeconds: 60,
@@ -286,16 +278,40 @@ describe('distributed rate limiter (#51)', () => {
       windowSeconds: 60,
       env: upstashEnv,
       fetchFn: async () =>
-        new Response(
-          JSON.stringify([{ result: 1 }, { result: 1 }, { result: -1 }]),
-          { status: 200 }
-        ),
+        new Response(JSON.stringify({ result: [1, -1] }), { status: 200 }),
     });
 
     expect(res.allowed).toBe(false);
     expect(res.unavailable).toBe(true);
     expect(res.reason).toBe('store_error');
     expect(res.backend).toBe('unavailable');
+  });
+
+  it('enforces exact limit under async-interleaved concurrent bursts via atomic EVAL', async () => {
+    const now = 1_700_000_000_000;
+    const mock = createSharedAtomicUpstashMock(() => now, 10);
+
+    const results = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        checkRateLimit('burst:actor-99', {
+          limit: 5,
+          windowSeconds: 60,
+          policy: RATE_LIMIT_POLICIES.authLogin.name,
+          nowMs: now,
+          fetchFn: mock.fetchFn,
+          env: upstashEnv,
+        })
+      )
+    );
+
+    const allowed = results.filter((r) => r.allowed);
+    const denied = results.filter((r) => !r.allowed);
+    expect(allowed).toHaveLength(5);
+    expect(denied).toHaveLength(20);
+    expect(mock.seenEndpoints.every((u) => u === 'https://redis.example.test')).toBe(true);
+    const [entry] = Array.from(mock.store.values());
+    expect(entry?.count).toBe(25);
+    expect(entry?.expiresAtMs).toBe(now + 60_000);
   });
 
   it('uses explicit memory-dev backend only in non-production and returns standard 429 headers', async () => {
