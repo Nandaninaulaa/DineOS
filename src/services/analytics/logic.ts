@@ -40,6 +40,7 @@ export interface AnalyticsInput {
    * Defaults to Asia/Kolkata, same fallback as resolveAnalyticsRange.
    */
   timeZone?: string;
+  range?: { from: Date; to: Date };
 }
 
 // Intl formatters are expensive to construct and aggregation calls these
@@ -199,6 +200,7 @@ export function aggregateRestaurantAnalytics(input: AnalyticsInput) {
     paymentMethodDistribution: Array.from(methodMap.values()),
     popularMenuItems,
     peakHours: peakHoursCounts,
+    weekdayDemand: input.range ? aggregateWeekdayDemand(validOrders, input.range, timeZone) : null,
     categoryPerformance,
   };
 }
@@ -214,7 +216,7 @@ function csvCell(value: string | number | null | undefined): string {
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-const csvRow = (cells: Array<string | number | null | undefined>) => cells.map(csvCell).join(',');
+export const csvRow = (cells: Array<string | number | null | undefined>) => cells.map(csvCell).join(',');
 // Money stays as plain 2dp rupees (from the source paise), not the formatted
 // display string, so spreadsheets can sum it.
 const rupees = (paise: number) => (paise / 100).toFixed(2);
@@ -409,6 +411,47 @@ export function dateOnlyInTimeZone(instant: Date, timeZone: string): string {
 function shiftDateOnly(dateOnly: string, days: number): string {
   const [y, m, d] = dateOnly.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** Compare weekdays using the fraction of each local calendar day covered by the range.
+ * The analytics range has an inclusive end, including for rolling presets.
+ */
+export function aggregateWeekdayDemand(
+  orders: AnalyticsOrderRow[],
+  range: { from: Date; to: Date },
+  timeZone: string
+) {
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+    .map((name) => ({ name, orders: 0, orderValuePaise: 0, calendarDays: 0, dayEquivalents: 0, ordersPerDay: 0 }));
+  const from = range.from.getTime();
+  const end = range.to.getTime() + 1;
+  const startDate = dateOnlyInTimeZone(range.from, timeZone);
+  const endDate = dateOnlyInTimeZone(range.to, timeZone);
+  const weekdayIndex = (date: string) => (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7;
+
+  if (end > from) {
+    for (let date = startDate; date <= endDate; date = shiftDateOnly(date, 1)) {
+      const dayStart = startOfDayInTimeZone(date, timeZone).getTime();
+      const dayEnd = startOfDayInTimeZone(shiftDateOnly(date, 1), timeZone).getTime();
+      const covered = Math.max(0, Math.min(end, dayEnd) - Math.max(from, dayStart));
+      if (covered > 0 && dayEnd > dayStart) {
+        const day = days[weekdayIndex(date)];
+        day.calendarDays++;
+        day.dayEquivalents += covered / (dayEnd - dayStart);
+      }
+    }
+    for (const order of orders) {
+      const instant = new Date(order.createdAt);
+      if (order.status === 'CANCELLED' || instant.getTime() < from || instant.getTime() >= end) continue;
+      const day = days[weekdayIndex(dateOnlyInTimeZone(instant, timeZone))];
+      day.orders++;
+      day.orderValuePaise += order.totalAmountPaise;
+    }
+    for (const day of days) {
+      day.ordersPerDay = day.dayEquivalents > 0 ? day.orders / day.dayEquivalents : 0;
+    }
+  }
+  return { days, startDate, endDate, timeZone, from: range.from.toISOString(), to: range.to.toISOString() };
 }
 
 function daysBetweenInclusive(start: string, end: string): number {

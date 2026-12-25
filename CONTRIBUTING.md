@@ -4,6 +4,8 @@ Thank you for considering a contribution to DineOS! Contributions of all sizes a
 
 ## Before you start
 
+See the [API reference](./docs/API.md) for endpoint contracts and its maintenance process.
+
 1. Read the [README](./README.md) to understand the product and its portals, and the [Architecture guide](./docs/ARCHITECTURE.md) for how portals, API routes, services, and the database fit together.
 2. Search [existing issues](https://github.com/bhav-17/DineOS/issues) and pull requests before opening a new one.
 3. For a substantial change, open or comment on an issue first so the approach can be discussed before you spend time implementing it.
@@ -27,7 +29,9 @@ Available issue commands:
 | `/unassign` | Release your own assignment or claim. |
 | `/help` | Show the available commands. |
 
-A claim is for one issue at a time. Please do not claim an issue unless you are ready to work on it, keep the discussion updated, and open a pull request that references the issue (for example, `Closes #123`). If your plans change, use `/unassign` so someone else can take it.
+Each contributor may have up to **5 active issue claims at a time**. The bot counts both direct GitHub assignments and fallback claims recorded with the `claimed` label. Once you reach the limit, `/assign` will be blocked until you release a claim with `/unassign` or one of your claimed issues is closed. This limit helps distribute work across more contributors.
+
+Please do not claim issues unless you are ready to work on them. Keep the discussion updated and open a pull request that references the issue (for example, `Closes #123`). If your plans change, use `/unassign` so someone else can take it.
 
 The bot only processes commands on open issues, not pull requests. Maintainers can still manage assignments manually.
 

@@ -265,6 +265,37 @@ describe('distributed rate limiter (#51)', () => {
     expect(missingInProd.allowed).toBe(false);
     expect(missingInProd.reason).toBe('not_configured');
     expect(missingInProd.backend).toBe('unavailable');
+
+    const httpInProd = await checkRateLimit('k', {
+      limit: 5,
+      windowSeconds: 60,
+      env: {
+        NODE_ENV: 'production',
+        UPSTASH_REDIS_REST_URL: 'http://redis.example.test',
+        UPSTASH_REDIS_REST_TOKEN: 'secret-token',
+      },
+    });
+    expect(httpInProd.allowed).toBe(false);
+    expect(httpInProd.unavailable).toBe(true);
+    expect(httpInProd.reason).toBe('invalid_config');
+  });
+
+  it('fails closed as store_error when Redis returns TTL = -1', async () => {
+    const res = await checkRateLimit('login:ip1', {
+      limit: 5,
+      windowSeconds: 60,
+      env: upstashEnv,
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify([{ result: 1 }, { result: 1 }, { result: -1 }]),
+          { status: 200 }
+        ),
+    });
+
+    expect(res.allowed).toBe(false);
+    expect(res.unavailable).toBe(true);
+    expect(res.reason).toBe('store_error');
+    expect(res.backend).toBe('unavailable');
   });
 
   it('uses explicit memory-dev backend only in non-production and returns standard 429 headers', async () => {

@@ -208,7 +208,10 @@ async function checkUpstashAtomic(
     }
 
     const rawTtl = Number(ttlEntry?.result);
-    const ttlSeconds = Number.isFinite(rawTtl) && rawTtl > 0 ? Math.ceil(rawTtl) : windowSeconds;
+    if (!Number.isFinite(rawTtl) || rawTtl < 0) {
+      return failClosedResult(limit, now, 'store_error');
+    }
+    const ttlSeconds = rawTtl === 0 ? 1 : Math.ceil(rawTtl);
     const allowed = count <= limit;
 
     return {
@@ -254,7 +257,8 @@ export async function checkRateLimit(
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(url);
-      if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      const isProd = env.NODE_ENV === 'production';
+      if (isProd ? parsedUrl.protocol !== 'https:' : parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
         return failClosedResult(limit, now, 'invalid_config');
       }
     } catch {

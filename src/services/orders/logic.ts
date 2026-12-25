@@ -398,6 +398,98 @@ export function buildAlertDedupeKey(type: FloorAlertType, entityId: string): str
   return `${type.toLowerCase()}:${entityId}`;
 }
 
+export const ORDER_IDEMPOTENCY_HEADER = 'Idempotency-Key';
+export const ORDER_IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9:_-]{8,128}$/;
+
+export interface CanonicalOrderItemInput {
+  menuItemId: string;
+  quantity: number;
+  customizationIds?: readonly string[];
+  specialInstructions?: string | null;
+}
+
+export interface CanonicalOrderPayloadInput {
+  items: readonly CanonicalOrderItemInput[];
+  specialInstructions?: string | null;
+  paymentMethod: 'CASH' | 'UPI';
+}
+
+export function buildOrderActorKey(
+  customerId: string | null | undefined,
+  guestSessionId: string | null | undefined,
+  tableSessionId: string
+): string {
+  if (customerId && customerId.trim()) {
+    return `customer:${customerId.trim()}`;
+  }
+  if (guestSessionId && guestSessionId.trim()) {
+    return `guest:${guestSessionId.trim()}`;
+  }
+  return `session:${tableSessionId}`;
+}
+
+export function serializeCanonicalOrderPayload(input: CanonicalOrderPayloadInput): string {
+  const normalizedItems = input.items
+    .map((item) => ({
+      menuItemId: item.menuItemId,
+      quantity: item.quantity,
+      customizationIds: Array.from(new Set(item.customizationIds ?? [])).sort(),
+      specialInstructions: (item.specialInstructions ?? '').trim(),
+    }))
+    .sort((a, b) => {
+      return (
+        a.menuItemId.localeCompare(b.menuItemId) ||
+        a.customizationIds.join(',').localeCompare(b.customizationIds.join(',')) ||
+        a.specialInstructions.localeCompare(b.specialInstructions) ||
+        a.quantity - b.quantity
+      );
+    });
+
+  return JSON.stringify({
+    items: normalizedItems,
+    specialInstructions: (input.specialInstructions ?? '').trim(),
+    paymentMethod: input.paymentMethod,
+  });
+}
+
+export function isOrderIdempotencyExpired(expiresAtIso: string, now: Date = new Date()): boolean {
+  const expiresMs = new Date(expiresAtIso).getTime();
+  if (Number.isNaN(expiresMs)) return true;
+  return expiresMs <= now.getTime();
+}
+
+export function resolveOrderIdempotencyKey(params: {
+  headerKey?: string | null;
+  bodyKey?: string | null;
+}): { ok: true; key: string | null } | { ok: false; message: string } {
+  const headerTrimmed = params.headerKey?.trim() || null;
+  const bodyTrimmed = params.bodyKey?.trim() || null;
+
+  if (headerTrimmed && !IDEMPOTENCY_KEY_RE.test(headerTrimmed)) {
+    return {
+      ok: false,
+      message:
+        'Idempotency-Key header must be 8-128 characters using letters, numbers, colons, hyphens, or underscores.',
+    };
+  }
+  if (bodyTrimmed && !IDEMPOTENCY_KEY_RE.test(bodyTrimmed)) {
+    return {
+      ok: false,
+      message:
+        'idempotencyKey must be 8-128 characters using letters, numbers, colons, hyphens, or underscores.',
+    };
+  }
+  if (headerTrimmed && bodyTrimmed && headerTrimmed !== bodyTrimmed) {
+    return {
+      ok: false,
+      message: 'Conflicting Idempotency-Key header and body idempotencyKey values.',
+    };
+  }
+
+  return { ok: true, key: headerTrimmed ?? bodyTrimmed };
+}
+
 export function getAlertPriority(
   type: FloorAlertType
 ): 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' {

@@ -12,8 +12,8 @@ export async function POST(
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.PAYMENTS_REFUND);
     const { paymentId } = await context.params;
     const body = await request.json();
-    const payment = await refundPaymentRecord(actor, paymentId, body, getClientIp(request));
-    return NextResponse.json({ payment });
+    const result = await refundPaymentRecord(actor, paymentId, body, getClientIp(request));
+    return NextResponse.json(result);
   } catch (err) {
     return jsonError(err);
   }
