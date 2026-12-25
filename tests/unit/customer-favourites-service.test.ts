@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 describe('customer favourites service tenant predicates', () => {
-  it('lists only the authenticated user's favourites in a restaurant', async () => {
+  it("lists only the authenticated user's favourites in a restaurant", async () => {
     expect(await listCustomerFavourites('customer-a', 'restaurant-a')).toEqual(['item-a']);
     expect(queries[0].filters).toEqual({ restaurant_id: 'restaurant-a', customer_id: 'customer-a' });
   });
