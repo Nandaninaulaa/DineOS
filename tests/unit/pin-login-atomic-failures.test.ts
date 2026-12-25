@@ -358,10 +358,10 @@ describe('verifyStaffPinLogin failed-attempt tracking', () => {
 
     const validLogin = capture(attempt(CORRECT_PIN, '10.0.3.1'));
     await vi.waitFor(() => {
-      expect(hoisted.state.memberReads).toBeGreaterThanOrEqual(1);
+      expect(
+        hoisted.state.rpcCalls.some((call) => call.name === 'rpc_complete_pin_login')
+      ).toBe(true);
     });
-    // Give the correct-PIN request time to verify the PIN and reach completion.
-    await new Promise((r) => setTimeout(r, 50));
 
     // Concurrent wrong-PIN attempts reach the fifth failure and lock the PIN.
     const failures = await Promise.all(

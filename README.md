@@ -42,6 +42,7 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
 ## Quality Checks & Tests
 
 - **Unit & Domain Tests (Vitest)**: `npm test`
+- **PIN lockout RPC concurrency**: `npm test` runs `tests/integration/pin-login-rpc-concurrency.test.ts`. Sequential checks use PGlite. Concurrent valid/invalid attempts need PostgreSQL via `DATABASE_URL` (CI provides this). If Postgres is unavailable, run `tests/integration/pin-login-rpc-concurrency.manual.sql` with `psql`.
 - **TypeScript Strict Check**: `npm run typecheck`
 - **ESLint**: `npm run lint`
 - **Production Build**: `npm run build`
