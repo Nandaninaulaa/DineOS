@@ -1,0 +1,97 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const url = process.env.ATTENDANCE_TEST_DATABASE_URL;
+const restaurant = '11111111-1111-4111-8111-111111111111';
+const member = '22222222-2222-4222-8222-222222222222';
+const user = '33333333-3333-4333-8333-333333333333';
+
+describe.skipIf(!url)('Attendance RPC PostgreSQL concurrency', () => {
+  let pool: pg.Pool;
+  beforeAll(async () => {
+    const target = new URL(url!);
+    if (!['postgres:', 'postgresql:'].includes(target.protocol) ||
+        !['localhost', '127.0.0.1', 'postgres'].includes(target.hostname) ||
+        target.pathname !== '/dineos_attendance_test' || target.search ||
+        process.env.ATTENDANCE_TEST_DATABASE_ALLOW_SETUP !== 'true') {
+      throw new Error('Use an explicitly dedicated local dineos_attendance_test database.');
+    }
+    pool = new pg.Pool({ connectionString: url, max: 4, statement_timeout: 10000 });
+    const result = await pool.query("SELECT current_database() AS name, to_regclass('public.staff_attendance') AS attendance");
+    if (result.rows[0].name !== 'dineos_attendance_test' || result.rows[0].attendance) {
+      throw new Error('Attendance test requires a fresh disposable database.');
+    }
+    const schema = fs.readFileSync(path.resolve(import.meta.dirname, '../../supabase/migrations/00002_restroos_production_schema_and_rls.sql'), 'utf8');
+    const cutoff = schema.indexOf('-- 7. INVENTORY & RECIPES');
+    if (cutoff < 0) throw new Error('Schema boundary missing');
+    await pool.query(`CREATE SCHEMA IF NOT EXISTS auth;
+      CREATE TABLE auth.users (id UUID PRIMARY KEY);
+      CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS 'SELECT NULL::uuid';
+      DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+    await pool.query(schema.slice(0, cutoff));
+    await pool.query(`CREATE OR REPLACE FUNCTION public.has_restaurant_role(UUID, public.member_role[])
+      RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';`);
+    await pool.query(fs.readFileSync(path.resolve(import.meta.dirname, '../../supabase/migrations/00018_staff_attendance.sql'), 'utf8'));
+    await pool.query('INSERT INTO auth.users(id) VALUES ($1)', [user]);
+    await pool.query("INSERT INTO public.profiles(id, full_name, email) VALUES ($1, 'Attendance tester', 'attendance@example.test')", [user]);
+    await pool.query("INSERT INTO public.restaurants(id, slug, name, address, phone) VALUES ($1, 'attendance-test', 'Attendance test', 'Test street', '+910000000000')", [restaurant]);
+    await pool.query("INSERT INTO public.restaurant_members(id, restaurant_id, user_id, role, status) VALUES ($1,$2,$3,'WAITER','ACTIVE')", [member, restaurant, user]);
+  }, 30000);
+  afterAll(async () => { await pool?.end(); });
+  beforeEach(async () => {
+    await pool.query('DELETE FROM public.staff_attendance WHERE member_id=$1', [member]);
+    await pool.query('INSERT INTO public.staff_attendance(restaurant_id,member_id,user_id) VALUES ($1,$2,$3)', [restaurant,member,user]);
+  });
+  const rpc = (action: string) => pool.query('SELECT public.rpc_transition_staff_attendance($1,$2,$3,$4)', [restaurant,member,user,action]);
+  async function race(a: string, b: string) {
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT id FROM public.staff_attendance WHERE member_id=$1 FOR UPDATE', [member]);
+      const outcomes = Promise.allSettled([rpc(a), rpc(b)]);
+      try {
+        const deadline = Date.now() + 5000;
+        let blocked = false;
+        while (Date.now() < deadline) {
+          const r = await holder.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT public.rpc_transition_staff_attendance%'");
+          if (r.rows[0].n === 2) { blocked = true; break; }
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        expect(blocked).toBe(true);
+      } finally { await holder.query('ROLLBACK'); }
+      const results = await outcomes;
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.find(r => r.status === 'rejected');
+      expect(rejected?.reason?.message).toContain('RESTRO_ERR:409:');
+      return (await pool.query('SELECT breaks, clock_out_at FROM public.staff_attendance WHERE member_id=$1', [member])).rows[0];
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+    }
+  }
+  it('serializes simultaneous break starts', async () => {
+    const row = await race('break-start','break-start');
+    expect(row.breaks).toHaveLength(1);
+    expect(row.breaks[0].endedAt).toBeNull();
+    expect(row.clock_out_at).toBeNull();
+  }, 15000);
+  it('serializes simultaneous break ends', async () => {
+    await rpc('break-start');
+    const row = await race('break-end','break-end');
+    expect(row.breaks).toHaveLength(1);
+    expect(row.breaks[0].endedAt).toBeTruthy();
+    expect(row.clock_out_at).toBeNull();
+  }, 15000);
+  it('never closes a shift with an active break', async () => {
+    const row = await race('break-start','clock-out');
+    if (row.clock_out_at) expect(row.breaks).toEqual([]);
+    else {
+      expect(row.breaks).toHaveLength(1);
+      expect(row.breaks[0].endedAt).toBeNull();
+    }
+  }, 15000);
+});
