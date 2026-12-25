@@ -387,3 +387,87 @@ export const respondGameSchema = z.object({
   action: z.enum(['ACCEPT', 'DECLINE']),
   displayName: z.string().trim().min(1).max(40).optional(),
 });
+
+export const staffAuditLogActions = [
+  'ALERT_ACKNOWLEDGED',
+  'ALERT_RESOLVED',
+  'CASH_PAYMENT_CONFIRMED',
+  'INGREDIENT_CREATED',
+  'INVENTORY_ADJUSTMENT',
+  'INVENTORY_ORDER_CANCEL_RESTORE',
+  'INVENTORY_ORDER_DEDUCTION',
+  'INVENTORY_RESTOCK',
+  'INVENTORY_WASTAGE',
+  'MENU_CATEGORY_ARCHIVED',
+  'MENU_CATEGORY_CREATED',
+  'MENU_CATEGORY_UPDATED',
+  'MENU_ITEM_ARCHIVED',
+  'MENU_ITEM_CREATED',
+  'MENU_ITEM_UPDATED',
+  'ORDER_STATUS_ACCEPTED',
+  'ORDER_STATUS_CANCELLED',
+  'ORDER_STATUS_COMPLETED',
+  'ORDER_STATUS_PLACED',
+  'ORDER_STATUS_PREPARING',
+  'ORDER_STATUS_READY',
+  'ORDER_STATUS_SERVED',
+  'PAYMENT_REFUNDED',
+  'PIN_LOCKED',
+  'PIN_LOGIN_FAILED',
+  'PIN_LOGIN_SUCCESS',
+  'RECIPE_UPSERTED',
+  'RESTAURANT_CREATED_WITH_OWNER',
+  'RESTAURANT_SETTINGS_UPDATED',
+  'SPLIT_CASH_CONFIRMED',
+  'STAFF_INVITATION_ACCEPTED',
+  'STAFF_INVITATION_CREATED',
+  'STAFF_INVITATION_REVOKED',
+  'STAFF_MEMBER_UPDATED',
+  'STAFF_PIN_UPDATED',
+  'STAFF_STATUS_ACTIVE',
+  'STAFF_STATUS_INVITED',
+  'STAFF_STATUS_REVOKED',
+  'STAFF_STATUS_SUSPENDED',
+  'TABLE_CREATED',
+  'TABLE_QR_REGENERATED',
+  'TABLE_SESSION_CLOSED',
+  'TABLE_SESSION_TRANSFERRED',
+  'TABLE_UPDATED',
+  'USER_LOGIN_PASSWORD',
+] as const;
+
+const auditLogDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must use YYYY-MM-DD format')
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, 'Invalid calendar date');
+
+export const staffAuditLogQuerySchema = z
+  .object({
+    from: auditLogDateSchema.optional(),
+    to: auditLogDateSchema.optional(),
+    action: z.enum(staffAuditLogActions).optional(),
+    actorUserId: z.string().uuid('Valid actor user ID required').optional(),
+    page: z.coerce
+      .number()
+      .int('Page must be an integer')
+      .min(1, 'Page must be at least 1')
+      .max(100000, 'Page is too large')
+      .default(1),
+    pageSize: z.coerce
+      .number()
+      .int('Page size must be an integer')
+      .min(10, 'Page size must be between 10 and 100')
+      .max(100, 'Page size must be between 10 and 100')
+      .default(25),
+  })
+  .strict()
+  .refine((value) => !value.from || !value.to || value.from <= value.to, {
+    message: 'From date must be on or before to date',
+    path: ['from'],
+  });
+
+export type StaffAuditLogQuery = z.infer<typeof staffAuditLogQuerySchema>;

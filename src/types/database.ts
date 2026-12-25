@@ -224,6 +224,19 @@ export interface DbStaffInvitationRow {
   updated_at: string;
 }
 
+export interface DbStaffAuditLogRow {
+  id: string;
+  restaurant_id: string | null;
+  actor_user_id: string | null;
+  actor_member_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
 export interface DbRestaurantTableRow {
   id: string;
   restaurant_id: string;

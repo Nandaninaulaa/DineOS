@@ -16,6 +16,7 @@ import {
   Truck,
   QrCode,
   Receipt,
+  ScrollText,
   Settings,
   ShoppingBag,
   Star,
@@ -55,6 +56,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/admin/alerts', label: 'Alerts', icon: Bell },
   { href: '/notification-preferences', label: 'Notification preferences', icon: Bell },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { href: '/admin/audit-logs', label: 'Audit logs', icon: ScrollText, ownerOnly: true },
   { href: '/admin/settings', label: 'Settings', icon: Settings, ownerOnly: true },
 ];
 

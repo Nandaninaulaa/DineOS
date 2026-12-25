@@ -52,6 +52,10 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `POST /api/staff` | Invite staff | staffInvite | invitation result (201) | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `PATCH /api/staff/[memberId]` | Update staff member | staffUpdate | {member} | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `POST /api/staff/[memberId]/pin` | Set staff terminal PIN | setStaffPin | {ok} | Staff: OWNER, MANAGER, WAITER, KITCHEN |
+| `GET /api/staff/bookings` | List floor bookings | date, status optional | timezone, date, bookings | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
+| `POST /api/staff/bookings` | Create floor booking or waitlist entry | booking request | {booking} (201) | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
+| `PATCH /api/staff/bookings/[bookingId]` | Edit floor booking | booking request | {booking} | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
+| `POST /api/staff/bookings/[bookingId]` | Confirm, cancel, seat, or mark no-show | bookingAction | {booking} | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
 | `DELETE /api/staff/invitations/[invitationId]` | Revoke invitation | invitationId | {ok} | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 
 ### Admin
@@ -59,6 +63,7 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | Method and path | Purpose | Request | Success response | Access |
 |---|---|---|---|---|
 | `GET /api/admin/analytics` | Get analytics report | range=today,7d,30d,90d,custom; from,to for custom | range, analytics | Staff: OWNER, MANAGER · ANALYTICS_VIEW |
+| `GET /api/admin/audit-logs` | View owner staff audit logs | from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional | logs, total, page, pageSize, filterOptions | Staff: OWNER |
 | `GET /api/admin/categories` | List menu categories | — | {categories} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `POST /api/admin/categories` | Create category | menuCategory | {category} (201) | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `PATCH /api/admin/categories/[categoryId]` | Update category | partial menuCategory | {category} | Staff: OWNER, MANAGER · MENU_MANAGE |
@@ -73,8 +78,17 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `GET /api/admin/menu/csv` | Download menu CSV | download=template or export | CSV attachment | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `POST /api/admin/menu/csv` | Preview or apply CSV import | {csv: string, mode: preview or apply} | {preview} or {report} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `GET /api/admin/orders` | List paginated orders | status, paymentStatus, search, from, to, page, pageSize (10–100) | orders, total, page, pageSize | Staff: OWNER, MANAGER · ORDERS_VIEW |
+| `GET /api/admin/payment-reconciliation` | Get payment reconciliation report | from, to, method, status optional | from, to, timeZone, rows, groups | Staff: OWNER, MANAGER · PAYMENTS_VIEW |
 | `GET /api/admin/payments` | List payment records | status, method optional | {payments} | Staff: OWNER, MANAGER · PAYMENTS_VIEW |
 | `POST /api/admin/payments/[paymentId]/refund` | Record refund | refundPayment | {payment, refund} | Staff: OWNER, MANAGER · PAYMENTS_REFUND |
+| `GET /api/admin/procurement` | List procurement workspace | search optional | procurement workspace | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `POST /api/admin/procurement/orders` | Create purchase order | {supplierId, expectedDate, notes, lines} | {order} (201) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `PATCH /api/admin/procurement/orders/[id]` | Edit draft purchase order | {supplierId, expectedDate, notes, lines} | {order} | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `POST /api/admin/procurement/orders/[id]` | Submit, receive, or cancel purchase order | order action payload | {order} | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `POST /api/admin/procurement/suppliers` | Create supplier | supplier details | {supplier} (201) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `PATCH /api/admin/procurement/suppliers/[id]` | Update supplier | supplier details | {supplier} | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `GET /api/admin/schedule` | List staff schedule | date optional; view=day or week | schedule workspace | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
+| `POST /api/admin/schedule` | Create or update staff schedule | schedule action payload | {result} | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `GET /api/admin/feedback` | List feedback analytics | from, to, complaintsOnly=true optional | feedback workspace | Staff: OWNER, MANAGER · FEEDBACK_VIEW |
 | `GET /api/admin/inventory` | List inventory workspace | — | inventory workspace | Staff: OWNER, MANAGER, KITCHEN · INVENTORY_VIEW |
 | `POST /api/admin/inventory` | Create ingredient | createIngredient | {ingredient} (201) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
@@ -132,7 +146,7 @@ Named request schemas below correspond to exports in [schemas.ts](../src/lib/val
 - **menuCategory** — `{ name: string [2–80]; description?: string […–240] or ; displayOrder?: integer [0–9007199254740991] = 0; isActive?: boolean = true }`
 - **menuItem** — `{ categoryId: uuid; name: string [2–120]; description?: string […–500] or ; pricePaise: integer [0–9007199254740991]; imageUrl?: uri or ; dietaryType?: VEG / NON_VEG / EGG / VEGAN = "VEG"; prepTimeMinutes?: integer [0–240] = 15; isAvailable?: boolean = true; isPopular?: boolean = false; isRecommended?: boolean = false; customizations?: array of { groupName: string [1–60]; optionType: VARIANT / ADDON; name: string [1–80]; priceDeltaPaise: integer [-9007199254740991–9007199254740991]; isRequired?: boolean = false; maxSelections?: integer [1–20] = 1; isAvailable?: boolean = true; displayOrder?: integer [0–9007199254740991] = 0 } }`
 - **menuTranslationUpdate** — `{ kind: category / item / customization; id: uuid; translations: { en?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] }; hi?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] }; es?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] } } }`
-- **placeOrder** — `{ items: array of { menuItemId: uuid; quantity: integer [1–50]; customizationIds?: array of uuid = []; specialInstructions?: string […–250] } [1–50 items]; specialInstructions?: string […–500]; paymentMethod?: CASH / UPI = "CASH" }`
+- **placeOrder** — `{ items: array of { menuItemId: uuid; quantity: integer [1–50]; customizationIds?: array of uuid = []; specialInstructions?: string […–250] } [1–50 items]; specialInstructions?: string […–500]; paymentMethod?: CASH / UPI = "CASH"; idempotencyKey?: string [8–128] }`
 - **refundPayment** — `{ requestKey: uuid; amountPaise: integer (> 0); reason: string [3–300] }`
 - **reorderCategories** — `{ orderedIds: array of uuid [1–… items] }`
 - **respondGame** — `{ action: ACCEPT / DECLINE; displayName?: string [1–40] }`
