@@ -19,6 +19,7 @@ const tables = vi.hoisted(() => ({
   inventory: [] as Row[],
   stock_movements: [] as Row[],
   profiles: [] as Row[],
+  rpc: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => {
@@ -75,7 +76,9 @@ vi.mock('@/lib/db', () => {
 
   return {
     requireSupabaseDb: () => ({
-      from: (table: keyof typeof tables) => new Query(tables[table]),
+      from: (table: 'ingredients' | 'inventory' | 'stock_movements' | 'profiles') =>
+        new Query(tables[table]),
+      rpc: tables.rpc,
     }),
     unwrapData: (r: { data: unknown }) => r.data,
     unwrapList: (r: { data: unknown[] | null }) => r.data ?? [],
@@ -84,7 +87,11 @@ vi.mock('@/lib/db', () => {
 
 vi.mock('@/services/alerts', () => ({ createOrTouchAlert: vi.fn() }));
 
-import { exportInventoryCsv } from '@/services/inventory';
+import {
+  adjustIngredientStock,
+  exportInventoryCsv,
+  listInventoryWastageReport,
+} from '@/services/inventory';
 
 const ingredient = (over: Row): Row => ({
   id: 'ing-1',
@@ -116,6 +123,7 @@ const movement = (over: Row): Row => ({
 });
 
 beforeEach(() => {
+  tables.rpc.mockReset();
   tables.ingredients = [
     ingredient({}),
     ingredient({
@@ -155,6 +163,9 @@ beforeEach(() => {
     movement({
       id: 'mv-3',
       movement_type: 'WASTAGE',
+      wastage_reason: 'SPOILAGE',
+      cost_per_unit_paise_snapshot: 32000,
+      unit_snapshot: 'kg',
       quantity_delta: '-1.500',
       balance_after: '6.500',
       notes: 'Spoiled, "quoted"\nsecond line',
@@ -214,6 +225,118 @@ describe('exportInventoryCsv tenant scoping', () => {
     await expect(
       exportInventoryCsv('rest-1', 'movements', { from: '21-12-2026' })
     ).rejects.toThrow('YYYY-MM-DD');
+  });
+});
+
+describe('adjustIngredientStock wastage path', () => {
+  it('uses the existing atomic stock RPC and returns its updated balance', async () => {
+    tables.rpc.mockResolvedValue({
+      data: {
+        ingredient: ingredient({}),
+        inventory: {
+          id: 'inv-1',
+          restaurant_id: 'rest-1',
+          ingredient_id: 'ing-1',
+          current_quantity: '6.500',
+          low_stock_threshold: '2.000',
+          updated_at: '2026-12-21T10:00:00.000Z',
+        },
+        nextQty: 6.5,
+        nextThreshold: 2,
+      },
+      error: null,
+    });
+
+    const actor = {
+      memberId: 'member-1',
+      restaurantId: 'rest-1',
+      restaurantSlug: 'test',
+      restaurantName: 'Test Restaurant',
+      userId: 'user-1',
+      fullName: 'Asha Manager',
+      email: null,
+      role: 'MANAGER' as const,
+      status: 'ACTIVE',
+      permissions: [],
+      authMethod: 'SUPABASE' as const,
+    };
+    const result = await adjustIngredientStock(
+      actor,
+      'ing-1',
+      {
+        movementType: 'WASTAGE',
+        quantityDelta: 1.5,
+        wastageReason: 'SPOILAGE',
+        notes: 'Spoiled during storage',
+      }
+    );
+
+    expect(tables.rpc).toHaveBeenCalledWith(
+      'rpc_adjust_inventory_stock_with_reason',
+      expect.objectContaining({
+        p_restaurant_id: 'rest-1',
+        p_ingredient_id: 'ing-1',
+        p_movement_type: 'WASTAGE',
+        p_quantity_delta: 1.5,
+        p_wastage_reason: 'SPOILAGE',
+        p_notes: 'Spoiled during storage',
+      })
+    );
+    expect(result.nextQty).toBe(6.5);
+    expect(result.inventory.currentQuantity).toBe('6.500');
+  });
+});
+
+describe('listInventoryWastageReport tenant and date scoping', () => {
+  it('reports only WASTAGE events for the active restaurant and selected dates', async () => {
+    const report = await listInventoryWastageReport('rest-1', {
+      from: '2026-12-21',
+      to: '2026-12-21',
+    });
+
+    expect(report.totals.eventCount).toBe(1);
+    expect(report.totals.quantityByUnit).toEqual([{ unit: 'kg', quantity: 1.5 }]);
+    expect(report.totals.estimatedCostPaise).toBe(48000);
+    expect(report.byReason).toEqual([
+      expect.objectContaining({
+        key: 'SPOILAGE:kg',
+        quantity: 1.5,
+        estimatedCostPaise: 48000,
+      }),
+    ]);
+    expect(report.events[0]).toMatchObject({
+      id: 'mv-3',
+      ingredientName: 'Paneer',
+      reason: 'SPOILAGE',
+      actor: 'Asha Manager',
+      notes: 'Spoiled, "quoted"\nsecond line',
+    });
+    expect(report.events.some((row) => row.id === 'mv-2')).toBe(false);
+  });
+
+  it('uses only historical cost snapshots even after ingredient cost changes', async () => {
+    tables.ingredients[0].cost_per_unit_paise = 99000;
+    const original = tables.stock_movements.find(row => row.id === 'mv-3')!;
+    tables.stock_movements.push(
+      { ...original, id: 'unknown-cost', cost_per_unit_paise_snapshot: null },
+      { ...original, id: 'zero-cost', cost_per_unit_paise_snapshot: 0 },
+    );
+    const report = await listInventoryWastageReport('rest-1');
+    expect(report.events.find(row => row.id === 'mv-3')?.costPerUnitPaise).toBe(32000);
+    expect(report.events.find(row => row.id === 'unknown-cost')?.costPerUnitPaise).toBeNull();
+    expect(report.events.find(row => row.id === 'zero-cost')?.costPerUnitPaise).toBeNull();
+    expect(report.totals.estimatedCostPaise).toBe(48000);
+    expect(report.totals.costedEvents).toBe(1);
+    original.cost_per_unit_paise_snapshot = null;
+    const unknown = await listInventoryWastageReport('rest-1');
+    expect(unknown.totals.estimatedCostPaise).toBeNull();
+    expect(unknown.totals.costedEvents).toBe(0);
+  });
+
+  it('rejects invalid report date ranges', async () => {
+    await expect(
+      listInventoryWastageReport('rest-1', { from: '2026-12-22', to: '2026-12-20' })
+    ).rejects.toThrow('from must be on or before to');
   });
 });
 

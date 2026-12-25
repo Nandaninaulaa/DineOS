@@ -17,12 +17,15 @@ import { createOrTouchAlert } from '@/services/alerts';
 import {
   buildStockMovementsCsv,
   buildStockOverviewCsv,
+  buildWastageReport,
   inventoryCsvFilename,
   isLowStock,
   parseMovementExportRange,
   type MovementExportRange,
   type StockExportRow,
   type StockMovementExportRow,
+  type WastageReason,
+  type WastageReportEvent,
 } from '@/services/inventory/logic';
 import { buildAlertDedupeKey } from '@/services/orders/logic';
 import type {
@@ -176,8 +179,9 @@ export async function listInventoryOverview(restaurantId: string) {
           id: mv.id,
           ingredientId: mv.ingredientId,
           ingredientName: ing?.name ?? 'Ingredient',
-          unit: ing?.unit ?? '',
+          unit: mvRow.unit_snapshot ?? ing?.unit ?? '',
           movementType: mv.movementType,
+          wastageReason: mvRow.wastage_reason ?? null,
           quantityDelta: mv.quantityDelta,
           balanceAfter: mv.balanceAfter,
           notes: mv.notes,
@@ -247,25 +251,31 @@ export async function adjustIngredientStock(
   const input = parsed.data;
   const db = requireSupabaseDb();
 
+  const rpcArgs = {
+    p_restaurant_id: actor.restaurantId,
+    p_ingredient_id: ingredientId,
+    p_actor_user_id: actor.userId,
+    p_actor_member_id: actor.memberId,
+    p_movement_type: input.movementType,
+    p_quantity_delta: input.quantityDelta,
+    p_low_stock_threshold: input.lowStockThreshold ?? null,
+    p_notes: input.notes || null,
+    p_ip_address: ipAddress ?? null,
+  };
+  const rpcResult =
+    input.movementType === 'WASTAGE'
+      ? await db.rpc('rpc_adjust_inventory_stock_with_reason', {
+          ...rpcArgs,
+          p_wastage_reason: input.wastageReason,
+        })
+      : await db.rpc('rpc_adjust_inventory_stock', rpcArgs);
   const rpcRes = unwrapData<{
     ingredient: DbIngredientRow;
     inventory: DbInventoryRow;
     nextQty: number;
     nextThreshold: number;
-  }>(
-    await db.rpc('rpc_adjust_inventory_stock', {
-      p_restaurant_id: actor.restaurantId,
-      p_ingredient_id: ingredientId,
-      p_actor_user_id: actor.userId,
-      p_actor_member_id: actor.memberId,
-      p_movement_type: input.movementType,
-      p_quantity_delta: input.quantityDelta,
-      p_low_stock_threshold: input.lowStockThreshold ?? null,
-      p_notes: input.notes || null,
-      p_ip_address: ipAddress ?? null,
-    }),
-    'rpc_adjust_inventory_stock'
-  );
+  }>(rpcResult, 'rpc_adjust_inventory_stock');
+
 
   const ingredient = mapIngredient(rpcRes.ingredient);
   const inventory = mapInventory(rpcRes.inventory);
@@ -344,6 +354,93 @@ async function fetchAllPages<T>(
     rows.push(...page);
     if (page.length < EXPORT_PAGE_SIZE) return rows;
   }
+}
+
+/**
+ * Returns immutable WASTAGE movements for one active restaurant, enriched
+ * with ingredient cost and actor display names. The caller supplies the
+ * restaurant ID from the authenticated membership context.
+ */
+export async function listInventoryWastageReport(
+  restaurantId: string,
+  rangeInput?: { from?: string | null; to?: string | null }
+) {
+  let range: MovementExportRange;
+  try {
+    range = parseMovementExportRange(rangeInput?.from, rangeInput?.to);
+  } catch (err) {
+    throw new DomainError(err instanceof Error ? err.message : 'Invalid date range', 400);
+  }
+
+  const db = requireSupabaseDb();
+  const [movementRows, ingredientRows] = await Promise.all([
+    fetchAllPages<DbStockMovementRow>((from, to) => {
+      let query = db
+        .from('stock_movements')
+        .select('*')
+        .eq('restaurant_id', restaurantId)
+        .eq('movement_type', 'WASTAGE');
+      if (range.fromIso) query = query.gte('created_at', range.fromIso);
+      if (range.toExclusiveIso) query = query.lt('created_at', range.toExclusiveIso);
+      return query
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+        .returns<DbStockMovementRow[]>();
+    }, 'listInventoryWastageMovements'),
+    fetchAllPages<DbIngredientRow>(
+      (from, to) =>
+        db
+          .from('ingredients')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('id', { ascending: true })
+          .range(from, to)
+          .returns<DbIngredientRow[]>(),
+      'listWastageIngredients'
+    ),
+  ]);
+
+  const ingredients = new Map(ingredientRows.map((row) => [row.id, mapIngredient(row)]));
+  const actorIds = Array.from(
+    new Set(movementRows.map((row) => row.performed_by).filter((id): id is string => Boolean(id)))
+  );
+  const actorNames = new Map<string, string>();
+  if (actorIds.length > 0) {
+    const profiles = unwrapList(
+      await db
+        .from('profiles')
+        .select('id, full_name')
+        .in('id', actorIds)
+        .returns<Array<Pick<DbProfileRow, 'id' | 'full_name'>>>(),
+      'listWastageActors'
+    );
+    for (const profile of profiles) {
+      actorNames.set(profile.id, profile.full_name?.trim() || profile.id);
+    }
+  }
+
+  const events: WastageReportEvent[] = movementRows.map((row) => {
+    const ingredient = ingredients.get(row.ingredient_id);
+    const reason = (row.wastage_reason ?? 'OTHER') as WastageReason;
+    return {
+      id: row.id,
+      ingredientId: row.ingredient_id,
+      ingredientName: ingredient?.name ?? 'Ingredient',
+      unit: row.unit_snapshot ?? ingredient?.unit ?? '',
+      reason,
+      quantity: Math.abs(Number(row.quantity_delta)),
+      notes: row.notes,
+      actor: row.performed_by ? (actorNames.get(row.performed_by) ?? row.performed_by) : null,
+      createdAt: row.created_at,
+      costPerUnitPaise:
+        (row.cost_per_unit_paise_snapshot ?? 0) > 0
+          ? (row.cost_per_unit_paise_snapshot ?? 0)
+          : null,
+    };
+  });
+
+  return buildWastageReport(events);
 }
 
 export interface InventoryCsvExport {
@@ -486,7 +583,7 @@ export async function exportInventoryCsv(
       timestamp: mv.createdAt,
       ingredient: ing?.name ?? 'Ingredient',
       sku: ing?.sku ?? null,
-      unit: ing?.unit ?? '',
+      unit: row.unit_snapshot ?? ing?.unit ?? '',
       supplier: ing?.supplier ?? null,
       movementType: mv.movementType,
       quantityDelta: Number(mv.quantityDelta),
