@@ -13,7 +13,7 @@ read or rewritten.
 ## Deploy
 
 Apply existing upstream migrations in version order before this feature's
-`00013_menu_cost_target.sql`. This feature adds only this migration, which adds
+`00020_menu_cost_target.sql`. Under the maintainer's proposed sequence, apply coordinated migrations 00015–00019 first. This feature adds only this migration, which adds
 `restaurants.ingredient_cost_target_percent` with a default of **35.00**.
 This is an initial configurable warning target, **not a universal industry
 benchmark**. Only restaurant owners with SETTINGS_MANAGE permission can edit
