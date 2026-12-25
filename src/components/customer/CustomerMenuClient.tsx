@@ -124,7 +124,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
 
   const savedIds = useMemo(
     () => new Set(savedState && savedState.restaurantId === data?.restaurant.id ? savedState.menuItemIds : []),
-    [savedState, data?.restaurant.id],
+    [savedState, data?.restaurant],
   );
 
   const toggleFavourite = async (menuItemId: string) => {
