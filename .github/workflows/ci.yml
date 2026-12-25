@@ -19,7 +19,7 @@ jobs:
         env:
           POSTGRES_USER: dineos
           POSTGRES_PASSWORD: dineos
-          POSTGRES_DB: dineos_test
+          POSTGRES_DB: dineos_pin_test
         ports:
           - 5432:5432
         options: >-
@@ -28,7 +28,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgres://dineos:dineos@localhost:5432/dineos_test
+      PIN_TEST_DATABASE_URL: postgres://dineos:dineos@localhost:5432/dineos_pin_test
+      PIN_TEST_DATABASE_ALLOW_RESET: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

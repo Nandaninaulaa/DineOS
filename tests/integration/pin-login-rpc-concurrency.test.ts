@@ -3,6 +3,13 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  assertDisposablePinTestDatabaseUrl,
+  assertPinTestResetAllowed,
+  assertSafeToResetPinTestDatabase,
+  readPinTestDatabaseUrl,
+  writePinTestDisposableMarker,
+} from './pin-test-database-guard';
 
 /**
  * Database-backed coverage for staff PIN lockout RPCs (issue #59 / PR #61).
@@ -17,10 +24,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
  * single-connection, so it cannot prove row-lock concurrency).
  *
  * Concurrent valid/invalid attempts run against a real multi-connection
- * PostgreSQL server. Set `DATABASE_URL`, or use the local default
- * `postgres://dineos:dineos@127.0.0.1:5432/dineos_test`. If neither is
- * reachable the concurrent suite is skipped; run the SQL in
- * `tests/integration/pin-login-rpc-concurrency.manual.sql` with `psql`.
+ * PostgreSQL server only when `PIN_TEST_DATABASE_URL` points at the dedicated
+ * disposable database `dineos_pin_test` and `PIN_TEST_DATABASE_ALLOW_RESET=true`.
+ * The suite never reads `DATABASE_URL` and never falls back to a default URL.
+ * If `PIN_TEST_DATABASE_URL` is unset the concurrent suite is skipped; run the
+ * SQL in `tests/integration/pin-login-rpc-concurrency.manual.sql` with `psql`.
  *
  * The race uses a deterministic barrier rather than a timed delay:
  *   1. Session H locks the member row (`SELECT ... FOR UPDATE`).
@@ -38,7 +46,6 @@ const RESTAURANT_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_RESTAURANT_ID = '22222222-2222-4222-8222-222222222222';
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const MEMBER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
-const DEFAULT_DATABASE_URL = 'postgres://dineos:dineos@127.0.0.1:5432/dineos_test';
 
 type RpcOutcome = {
   outcome: string;
@@ -231,17 +238,24 @@ describe('PIN login RPCs against real PostgreSQL functions (PGlite)', () => {
 });
 
 async function connectPostgres(): Promise<pg.Pool | null> {
-  const connectionString = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
-  const pool = new Pool({ connectionString, max: 12, connectionTimeoutMillis: 2000 });
+  const rawUrl = readPinTestDatabaseUrl();
+  if (!rawUrl) return null;
+
+  const target = assertDisposablePinTestDatabaseUrl(rawUrl);
+  assertPinTestResetAllowed();
+
+  const pool = new Pool({
+    connectionString: target.connectionString,
+    max: 12,
+    connectionTimeoutMillis: 2000,
+  });
   try {
     await pool.query('SELECT 1');
+    await assertSafeToResetPinTestDatabase(pool);
     return pool;
   } catch (error) {
     await pool.end().catch(() => undefined);
-    if (process.env.CI === 'true' || process.env.DATABASE_URL) {
-      throw error;
-    }
-    return null;
+    throw error;
   }
 }
 
@@ -270,17 +284,23 @@ describe('PIN login RPC concurrency against PostgreSQL', () => {
     pool = await connectPostgres();
     if (!pool) {
       console.warn(
-        'Skipping PostgreSQL concurrency tests: no server at DATABASE_URL or ' +
-          DEFAULT_DATABASE_URL +
-          '. Run tests/integration/pin-login-rpc-concurrency.manual.sql with psql.'
+        'Skipping PostgreSQL concurrency tests: PIN_TEST_DATABASE_URL is unset. ' +
+          'Point it at the dedicated disposable database dineos_pin_test and set ' +
+          'PIN_TEST_DATABASE_ALLOW_RESET=true, or run ' +
+          'tests/integration/pin-login-rpc-concurrency.manual.sql with psql.'
       );
       return;
     }
 
+    // Migrations and RPCs are schema-qualified to public/auth, so those names
+    // are required for a faithful test. Reset is allowed only after the
+    // fail-closed guard has verified this is the dedicated disposable database.
+    await assertSafeToResetPinTestDatabase(pool);
     await pool.query('DROP SCHEMA IF EXISTS public CASCADE');
     await pool.query('CREATE SCHEMA public');
     await pool.query('DROP SCHEMA IF EXISTS auth CASCADE');
     await bootstrapPinSchema(pool);
+    await writePinTestDisposableMarker(pool);
   }, 30000);
 
   afterAll(async () => {
