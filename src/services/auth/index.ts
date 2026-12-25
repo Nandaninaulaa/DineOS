@@ -3,12 +3,11 @@ import {
   clearActiveRestaurantCookie,
   clearPinSessionCookie,
   getUserMemberships,
-  recordAuditLog,
   setActiveRestaurantCookie,
   setPinSessionCookie,
   type AuthenticatedUser,
 } from '@/lib/auth/session';
-import { getSupabaseDb, requireSupabaseDb, unwrapData, unwrapMaybe, unwrapVoid } from '@/lib/db';
+import { getSupabaseDb, requireSupabaseDb, unwrapData, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { getPortalRouteForRole, type MemberRole } from '@/lib/permissions/rbac';
 import { generateSecureToken, hashToken, verifyPin, verifySignedPayload } from '@/lib/security/crypto';
@@ -21,6 +20,20 @@ import type {
 } from '@/types/database';
 
 export { DomainError };
+
+const PIN_MAX_FAILED_ATTEMPTS = 5;
+const PIN_LOCK_MINUTES = 15;
+
+type PinLoginFailureResult = {
+  outcome: 'FAILED' | 'LOCKED_NOW' | 'LOCKED' | 'UNAVAILABLE';
+  failed_attempts?: number;
+  locked_until?: string | null;
+};
+
+type PinLoginCompletionResult = {
+  outcome: 'COMPLETED' | 'LOCKED' | 'UNAVAILABLE';
+  locked_until?: string | null;
+};
 
 export async function createRestaurantWithOwner(
   user: AuthenticatedUser,
@@ -191,36 +204,40 @@ export async function verifyStaffPinLogin(
 
   const valid = verifyPin(input.pin, member.pin_hash);
   if (!valid) {
-    const nextAttempts = member.pin_failed_attempts + 1;
-    const lockUntil = nextAttempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
-
-    unwrapVoid(
-      await db
-        .from('restaurant_members')
-        .update({
-          pin_failed_attempts: nextAttempts,
-          pin_locked_until: lockUntil,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', member.id),
-      'pinFailureUpdate'
+    // The increment, lockout decision and audit event happen atomically in
+    // the database under a row lock, so concurrent failures cannot lose
+    // increments or bypass the lockout threshold.
+    const failure = unwrapData<PinLoginFailureResult>(
+      await db.rpc('rpc_record_pin_login_failure', {
+        p_restaurant_id: restaurant.id,
+        p_member_id: member.id,
+        p_device_id: input.deviceId,
+        p_ip_address: ipAddress ?? null,
+        p_max_attempts: PIN_MAX_FAILED_ATTEMPTS,
+        p_lock_minutes: PIN_LOCK_MINUTES,
+      }),
+      'rpc_record_pin_login_failure'
     );
 
-    await recordAuditLog({
-      restaurantId: restaurant.id,
-      actorUserId: member.user_id,
-      actorMemberId: member.id,
-      action: lockUntil ? 'PIN_LOCKED' : 'PIN_LOGIN_FAILED',
-      entityType: 'restaurant_member',
-      entityId: member.id,
-      metadata: { deviceId: input.deviceId, attempts: nextAttempts },
-      ipAddress,
-    });
+    if (failure.outcome === 'UNAVAILABLE') {
+      throw new DomainError('Staff member is not active or PIN login is not enabled.', 403);
+    }
 
+    if (failure.outcome === 'LOCKED') {
+      // Another concurrent attempt locked the PIN after our initial check.
+      throw new DomainError('This staff PIN is temporarily locked due to failed attempts.', 423);
+    }
+
+    if (failure.outcome === 'LOCKED_NOW') {
+      throw new DomainError(
+        `Incorrect PIN. Account locked for ${PIN_LOCK_MINUTES} minutes.`,
+        401
+      );
+    }
+
+    const attempts = Number(failure.failed_attempts ?? 0);
     throw new DomainError(
-      lockUntil
-        ? 'Incorrect PIN. Account locked for 15 minutes.'
-        : `Incorrect PIN (${5 - nextAttempts} attempts remaining).`,
+      `Incorrect PIN (${Math.max(PIN_MAX_FAILED_ATTEMPTS - attempts, 0)} attempts remaining).`,
       401
     );
   }
@@ -229,7 +246,10 @@ export async function verifyStaffPinLogin(
   const tokenHash = hashToken(rawSessionToken);
   const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
 
-  unwrapVoid(
+  // Re-checks the lockout under the member row lock before resetting the
+  // failure counter or creating a session, so a correct PIN that raced with
+  // concurrent failures cannot clear a lockout that was just activated.
+  const completion = unwrapData<PinLoginCompletionResult>(
     await db.rpc('rpc_complete_pin_login', {
       p_restaurant_id: restaurant.id,
       p_member_id: member.id,
@@ -241,6 +261,14 @@ export async function verifyStaffPinLogin(
     }),
     'rpc_complete_pin_login'
   );
+
+  if (completion.outcome === 'LOCKED') {
+    throw new DomainError('This staff PIN is temporarily locked due to failed attempts.', 423);
+  }
+
+  if (completion.outcome !== 'COMPLETED') {
+    throw new DomainError('Staff member is not active or PIN login is not enabled.', 403);
+  }
 
   await setPinSessionCookie(rawSessionToken, 8 * 60 * 60);
 

@@ -60,6 +60,8 @@ already in a service; call it from both.
 
 ## API routes
 
+See the [API reference](./API.md) for methods, inputs, responses and access requirements.
+
 Routes are grouped by caller, mirroring the portals:
 
 - `src/app/api/admin/**` — owner/manager operations (menu, categories,
@@ -126,6 +128,9 @@ README for the exact setup steps):
    of the split-participant reconciliation RPC.
 4. `00006_razorpay_refund_confirmation.sql` — the `payment_refunds` table and
    the RPCs that reserve, record and reconcile refunds.
+5. `00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
+   which records failed staff PIN attempts and the lockout atomically, and
+   makes successful PIN completion re-check the lockout under a row lock.
 
 `supabase/seed.sql` (or `npm run db:seed`) loads the demo restaurant.
 
