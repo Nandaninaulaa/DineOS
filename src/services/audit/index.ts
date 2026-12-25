@@ -1,6 +1,9 @@
 import 'server-only';
 import { requireSupabaseDb, throwSupabaseError, unwrapList } from '@/lib/db';
-import type { StaffAuditLogQuery } from '@/lib/validations/schemas';
+import {
+  staffAuditLogActions,
+  type StaffAuditLogQuery,
+} from '@/lib/validations/schemas';
 import type {
   DbProfileRow,
   DbRestaurantMemberRow,
@@ -44,31 +47,16 @@ async function loadAuditFilterOptions(
   db: SupabaseDb,
   restaurantId: string
 ): Promise<AuditLogFilterOptions> {
-  const [actionRows, memberRows] = await Promise.all([
-    (async () =>
-      unwrapList(
-        await db
-          .from('staff_audit_logs')
-          .select('action')
-          .eq('restaurant_id', restaurantId)
-          .order('action', { ascending: true })
-          .returns<Array<Pick<DbStaffAuditLogRow, 'action'>>>(),
-        'listRestaurantAuditLogsActions'
-      ))(),
-    (async () =>
-      unwrapList(
-        await db
-          .from('restaurant_members')
-          .select('user_id')
-          .eq('restaurant_id', restaurantId)
-          .returns<MemberUserRow[]>(),
-        'listRestaurantAuditLogsMembers'
-      ))(),
-  ]);
+  const memberRows = unwrapList(
+    await db
+      .from('restaurant_members')
+      .select('user_id')
+      .eq('restaurant_id', restaurantId)
+      .returns<MemberUserRow[]>(),
+    'listRestaurantAuditLogsMembers'
+  );
 
-  const actions = Array.from(
-    new Set(actionRows.map((row) => row.action).filter((action): action is string => Boolean(action)))
-  ).sort();
+  const actions = [...staffAuditLogActions].sort();
 
   const userIds = Array.from(
     new Set(memberRows.map((row) => row.user_id).filter((id): id is string => Boolean(id)))

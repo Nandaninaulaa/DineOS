@@ -178,7 +178,7 @@ vi.mock('@/lib/db', () => {
   };
 });
 
-import { staffAuditLogQuerySchema } from '@/lib/validations/schemas';
+import { staffAuditLogActions, staffAuditLogQuerySchema } from '@/lib/validations/schemas';
 import {
   auditLogDateRange,
   auditLogRange,
@@ -465,10 +465,16 @@ describe('listRestaurantAuditLogs', () => {
     expect(result.logs[1]?.actorName).toBe('Asha');
     expect(result.logs[0]?.actorName).toBe('Ravi');
     expect(result.logs[0]?.metadata).toEqual({ role: 'WAITER' });
+    expect(result.filterOptions.actions).toEqual([...staffAuditLogActions].sort());
     expect(result.filterOptions.actors).toEqual([
       { userId: 'user-1', name: 'Asha' },
       { userId: 'user-2', name: 'Ravi' },
     ]);
+    expect(
+      state.queries.filter(
+        (query) => query.table === 'staff_audit_logs' && query.columns === 'action'
+      )
+    ).toEqual([]);
 
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain('203.0.113.7');
@@ -669,6 +675,36 @@ describe('listRestaurantAuditLogs', () => {
       col: 'restaurant_id',
       value: 'rest-1',
     });
+    expect(result.filterOptions.actions).toEqual([...staffAuditLogActions].sort());
+    expect(
+      state.queries.filter(
+        (query) => query.table === 'staff_audit_logs' && query.columns === 'action'
+      )
+    ).toEqual([]);
+  });
+
+  it('builds action filter options from the shared allowlist without scanning audit rows', async () => {
+    state.tables.staff_audit_logs = [
+      auditRow({
+        id: 'legacy-action',
+        action: 'UNLISTED_LEGACY_ACTION',
+        actor_user_id: 'user-1',
+        created_at: '2026-01-10T10:00:00.000Z',
+      }),
+    ];
+    state.tables.restaurant_members = [
+      member({ id: 'member-1', restaurant_id: 'rest-1', user_id: 'user-1' }),
+    ];
+
+    const result = await listRestaurantAuditLogs('rest-1', { page: 1, pageSize: 25 });
+
+    expect(result.filterOptions.actions).toEqual([...staffAuditLogActions].sort());
+    expect(result.filterOptions.actions).not.toContain('UNLISTED_LEGACY_ACTION');
+    expect(
+      state.queries.filter(
+        (query) => query.table === 'staff_audit_logs' && query.columns === 'action'
+      )
+    ).toEqual([]);
   });
 
   it('surfaces non-range database errors through the shared error helper', async () => {
