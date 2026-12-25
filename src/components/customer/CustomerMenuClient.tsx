@@ -123,7 +123,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   }, [data?.restaurant.id]);
 
   const savedIds = useMemo(
-    () => new Set(savedState?.restaurantId === data?.restaurant.id ? savedState.menuItemIds : []),
+    () => new Set(savedState && savedState.restaurantId === data?.restaurant.id ? savedState.menuItemIds : []),
     [savedState, data?.restaurant.id],
   );
 
