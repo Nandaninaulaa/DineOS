@@ -10,6 +10,7 @@ import {
   mapOrder,
   mapOrderItem,
   mapPayment,
+  mapPaymentRefund,
   mapRestaurant,
   mapSplitItem,
   mapSplitParticipant,
@@ -30,11 +31,17 @@ import {
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '@/services/payments/logic';
+import {
+  createRazorpayRefund,
+  findRazorpayRefund,
+  mapRazorpayRefundStatus,
+} from '@/services/payments/razorpay-refunds';
 import { ensureReceiptForOrder } from '@/services/receipts';
 import type {
   DbBillSplitRow,
   DbOrderItemRow,
   DbOrderRow,
+  DbPaymentRefundRow,
   DbPaymentRow,
   DbRestaurantRow,
   DbSplitItemRow,
@@ -513,6 +520,7 @@ export async function verifyAndCaptureRazorpayPayment(
   const rpcRes = unwrapData<{
     payment: DbPaymentRow;
     alreadyProcessed: boolean;
+    failedRefunds: DbPaymentRefundRow[];
   }>(
     await db.rpc('rpc_capture_razorpay_payment', {
       p_payment_id: paymentRowRaw.id,
@@ -530,8 +538,26 @@ export async function verifyAndCaptureRazorpayPayment(
   await ensureReceiptForOrder(result.payment.orderId).catch((e) =>
     console.error('[Receipt update after Razorpay verify]', e)
   );
+  await alertFailedRefunds(rpcRes.failedRefunds).catch((e) =>
+    console.error('[Refund alert after Razorpay verify]', e)
+  );
 
   return result;
+}
+
+interface RazorpayRefundWebhookPayload {
+  payload?: {
+    refund?: {
+      entity?: {
+        id?: string;
+        amount?: number;
+        payment_id?: string;
+        status?: string;
+        receipt?: string | null;
+        notes?: { refund_id?: string } | null;
+      };
+    };
+  };
 }
 
 export async function processRazorpayWebhook(
@@ -548,7 +574,7 @@ export async function processRazorpayWebhook(
     throw new DomainError('Invalid Razorpay webhook signature.', 401);
   }
 
-  const payload = JSON.parse(rawBody) as {
+  const payload = JSON.parse(rawBody) as RazorpayRefundWebhookPayload & {
     event?: string;
     payload?: {
       payment?: {
@@ -562,6 +588,11 @@ export async function processRazorpayWebhook(
   };
 
   const eventType = payload.event || 'unknown';
+
+  if (eventType.startsWith('refund.')) {
+    return processRazorpayRefundEvent(eventType, payload, eventIdHeader);
+  }
+
   const paymentEntity = payload.payload?.payment?.entity;
   const rzpOrderId = paymentEntity?.order_id;
   const rzpPaymentId = paymentEntity?.id;
@@ -574,6 +605,7 @@ export async function processRazorpayWebhook(
     duplicate: boolean;
     orderId: string | null;
     failedAlert: { restaurantId: string; orderId: string; reason: string } | null;
+    failedRefunds?: DbPaymentRefundRow[];
   }>(
     await db.rpc('rpc_process_razorpay_webhook', {
       p_event_id: eventId,
@@ -600,9 +632,60 @@ export async function processRazorpayWebhook(
     await ensureReceiptForOrder(outcome.orderId).catch((e) =>
       console.error('[Receipt update after webhook]', e)
     );
+    await alertFailedRefunds(outcome.failedRefunds);
   }
 
-  return outcome;
+  // The route echoes this to Razorpay, so the refund rows stay out of it.
+  const { duplicate, orderId, failedAlert } = outcome;
+  return { duplicate, orderId, failedAlert };
+}
+
+async function alertFailedRefunds(rows: DbPaymentRefundRow[] = []) {
+  for (const refund of rows.map(mapPaymentRefund)) {
+    await createOrTouchAlert({
+      restaurantId: refund.restaurantId,
+      type: 'PAYMENT_FAILED',
+      title: 'Razorpay refund failed',
+      description: refund.failureReason || 'Razorpay could not process this refund',
+      relatedEntityType: 'payment',
+      relatedEntityId: refund.paymentId,
+      dedupeKey: buildAlertDedupeKey('PAYMENT_FAILED', refund.id),
+    });
+  }
+}
+
+async function processRazorpayRefundEvent(
+  eventType: string,
+  payload: RazorpayRefundWebhookPayload,
+  eventIdHeader?: string | null
+) {
+  const entity = payload.payload?.refund?.entity;
+  const amount = entity?.amount;
+  if (!entity?.id || !entity.payment_id || !Number.isInteger(amount) || Number(amount) <= 0) {
+    throw new DomainError('Invalid Razorpay refund webhook payload.', 400);
+  }
+
+  const db = requireSupabaseDb();
+  const outcome = unwrapData<{ duplicate: boolean; refund: DbPaymentRefundRow | null }>(
+    await db.rpc('rpc_process_razorpay_refund_webhook', {
+      p_event_id: eventIdHeader?.trim() || `${eventType}:${entity.id}`,
+      p_event_type: eventType,
+      p_payload: payload as unknown as Record<string, unknown>,
+      p_razorpay_payment_id: entity.payment_id,
+      p_provider_refund_id: entity.id,
+      p_amount_paise: amount,
+      p_status: mapRazorpayRefundStatus(entity.status),
+      p_reference: entity.notes?.refund_id || entity.receipt || null,
+      p_failure_reason: null,
+    }),
+    'rpc_process_razorpay_refund_webhook'
+  );
+
+  if (outcome.refund?.status === 'FAILED') {
+    await alertFailedRefunds([outcome.refund]);
+  }
+
+  return { duplicate: outcome.duplicate, orderId: null, failedAlert: null };
 }
 
 export async function confirmSplitParticipantCash(
@@ -676,9 +759,41 @@ export async function listAdminPayments(
 
   const orderMap = new Map(orderRows.map((o) => [o.id, Number(o.order_number)]));
 
+  const paymentIds = paymentRows.map((p) => p.id);
+  const refundRows =
+    paymentIds.length > 0
+      ? unwrapList(
+          await db
+            .from('payment_refunds')
+            .select('*')
+            .eq('restaurant_id', restaurantId)
+            .in('payment_id', paymentIds)
+            .order('created_at', { ascending: false })
+            .returns<DbPaymentRefundRow[]>(),
+          'listAdminPaymentRefunds'
+        )
+      : [];
+  const refunds = refundRows.map(mapPaymentRefund);
+
   return paymentRows.map((row) => {
     const p = mapPayment(row);
+    const own = refunds.filter((r) => r.paymentId === p.id);
+    const pending = own.filter((r) => r.status === 'PENDING');
+    // A still-pending refund wins over a newer failed one so it can always be checked.
+    const latest = pending[0] ?? own[0];
     return {
+      pendingRefundPaise: pending.reduce((sum, r) => sum + r.amountPaise, 0),
+      latestRefund: latest
+        ? {
+            id: latest.id,
+            requestKey: latest.requestKey,
+            amountPaise: latest.amountPaise,
+            reason: latest.reason,
+            status: latest.status,
+            failureReason: latest.failureReason,
+            providerRefundId: latest.providerRefundId,
+          }
+        : null,
       id: p.id,
       orderId: p.orderId,
       orderNumber: orderMap.get(p.orderId) ?? 0,
@@ -711,18 +826,117 @@ export async function refundPaymentRecord(
   const input = parsed.data;
   const db = requireSupabaseDb();
 
-  const updatedRow = unwrapData<DbPaymentRow>(
-    await db.rpc('rpc_refund_payment', {
-      p_restaurant_id: actor.restaurantId,
-      p_payment_id: paymentId,
-      p_amount_paise: input.amountPaise,
-      p_reason: input.reason,
-      p_actor_user_id: actor.userId,
-      p_actor_member_id: actor.memberId,
-      p_ip_address: ipAddress ?? null,
-    }),
-    'rpc_refund_payment'
-  );
+  const findPayment = async () => {
+    const row = unwrapMaybe(
+      await db
+        .from('payments')
+        .select('*')
+        .eq('id', paymentId)
+        .eq('restaurant_id', actor.restaurantId)
+        .maybeSingle<DbPaymentRow>(),
+      'refundFindPayment'
+    );
+    if (!row) throw new DomainError('Payment record not found.', 404);
+    return mapPayment(row);
+  };
 
-  return mapPayment(updatedRow);
+  const payment = await findPayment();
+  const rpcArgs = {
+    p_restaurant_id: actor.restaurantId,
+    p_payment_id: paymentId,
+    p_amount_paise: input.amountPaise,
+    p_reason: input.reason,
+    p_actor_user_id: actor.userId,
+    p_actor_member_id: actor.memberId,
+    p_ip_address: ipAddress ?? null,
+  };
+
+  if (!payment.razorpayOrderId && !payment.razorpayPaymentId) {
+    const updatedRow = unwrapData<DbPaymentRow>(
+      await db.rpc('rpc_refund_payment', rpcArgs),
+      'rpc_refund_payment'
+    );
+    return { payment: mapPayment(updatedRow), refund: null };
+  }
+
+  const razorpayPaymentId = payment.razorpayPaymentId;
+  if (!razorpayPaymentId) {
+    throw new DomainError('This payment has no Razorpay payment reference to refund.', 409);
+  }
+
+  // Resolve before reserving so a configuration problem leaves no pending refund behind.
+  const restaurantRow = unwrapMaybe(
+    await db
+      .from('restaurants')
+      .select('*')
+      .eq('id', actor.restaurantId)
+      .maybeSingle<DbRestaurantRow>(),
+    'refundFindRestaurant'
+  );
+  const credentials = restaurantRow
+    ? resolveRazorpayCredentials(mapRestaurant(restaurantRow).paymentConfig)
+    : null;
+  if (!credentials) {
+    throw new DomainError('Razorpay is not configured, so this payment cannot be refunded.', 503);
+  }
+
+  const reserved = unwrapData<{ refund: DbPaymentRefundRow; created: boolean }>(
+    await db.rpc('rpc_reserve_razorpay_refund', { ...rpcArgs, p_request_key: input.requestKey }),
+    'rpc_reserve_razorpay_refund'
+  );
+  let refund = mapPaymentRefund(reserved.refund);
+
+  if (refund.status === 'PENDING') {
+    const request = {
+      credentials,
+      razorpayPaymentId,
+      amountPaise: refund.amountPaise,
+      refundId: refund.id,
+    };
+    const lookup = () =>
+      findRazorpayRefund({ ...request, providerRefundId: refund.providerRefundId });
+    // Rejections that may describe our own earlier attempt rather than prove that it failed.
+    const mayBeOurs = reserved.created
+      ? /duplicate receipt|in progress/i
+      : /duplicate receipt|in progress|already|captured|greater than/i;
+    const send = async () => {
+      const sent = await createRazorpayRefund(request);
+      if (sent.kind !== 'rejected') return sent;
+      const existing = await lookup();
+      if (existing.kind !== 'missing') return existing;
+      return mayBeOurs.test(sent.reason) ? existing : sent;
+    };
+    // A repeat looks first, then resends with the same key, so Razorpay does not create a second refund.
+    const resolve = async () => {
+      const found = await lookup();
+      return found.kind === 'missing' && !refund.providerRefundId ? send() : found;
+    };
+    const outcome = reserved.created ? await send() : await resolve();
+
+    // An unknown or missing outcome is left PENDING: the money may already have moved.
+    if (outcome.kind !== 'unknown' && outcome.kind !== 'missing') {
+      const rejected = outcome.kind === 'rejected';
+      const recorded = unwrapData<DbPaymentRefundRow>(
+        await db.rpc('rpc_record_razorpay_refund_result', {
+          p_restaurant_id: actor.restaurantId,
+          p_refund_id: refund.id,
+          p_status: rejected ? 'FAILED' : outcome.status,
+          p_provider_refund_id: rejected ? null : outcome.providerRefundId,
+          p_failure_reason: rejected ? outcome.reason : null,
+          p_ip_address: ipAddress ?? null,
+        }),
+        'rpc_record_razorpay_refund_result'
+      );
+      refund = mapPaymentRefund(recorded);
+    }
+  }
+
+  if (refund.status === 'FAILED') {
+    throw new DomainError(
+      `Razorpay refund failed: ${refund.failureReason || 'no reason given'}`,
+      502
+    );
+  }
+
+  return { payment: await findPayment(), refund };
 }

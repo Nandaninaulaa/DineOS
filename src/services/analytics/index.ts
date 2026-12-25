@@ -23,7 +23,6 @@ export async function getRestaurantAnalytics(
   const fromIso = range.from.toISOString();
   const toIso = range.to.toISOString();
 
-  // Read every page so financial totals are not truncated by the API row limit.
   const loadOrders = async () => {
     const rows: DbOrderRow[] = [];
     for (let offset = 0; ; offset += 1000) {
@@ -77,16 +76,14 @@ export async function getRestaurantAnalytics(
   const orderIds = orderRows.map((o) => o.id);
   const itemRowsRaw: DbOrderItemRow[] = [];
   for (let i = 0; i < orderIds.length; i += 100) {
-    const ids = orderIds.slice(i, i + 100);
     for (let offset = 0; ; offset += 1000) {
       const page = unwrapList(await db.from('order_items').select('*')
-        .eq('restaurant_id', restaurantId).in('order_id', ids)
+        .eq('restaurant_id', restaurantId).in('order_id', orderIds.slice(i, i + 100))
         .order('id').range(offset, offset + 999).returns<DbOrderItemRow[]>(), 'analyticsOrderItems');
       itemRowsRaw.push(...page);
       if (page.length < 1000) break;
     }
   }
-
   const menuItemIds = Array.from(
     new Set(itemRowsRaw.map((i) => i.menu_item_id).filter((id): id is string => Boolean(id)))
   );
@@ -96,7 +93,6 @@ export async function getRestaurantAnalytics(
       .eq('restaurant_id', restaurantId).in('id', menuItemIds.slice(i, i + 100))
       .returns<Array<Pick<DbMenuItemRow, 'id' | 'category_id'>>>(), 'analyticsMenuItems'));
   }
-
   const categoryIds = Array.from(new Set(menuRows.map((m) => m.category_id)));
   const categoryRows: Array<Pick<DbMenuCategoryRow, 'id' | 'name'>> = [];
   for (let i = 0; i < categoryIds.length; i += 100) {
@@ -124,6 +120,7 @@ export async function getRestaurantAnalytics(
 
   return aggregateRestaurantAnalytics({
     orders: orderRows,
+    range: { from: range.from, to: range.to },
     orderItems: itemRows,
     payments: paymentRows,
     lowStockCount,

@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "docs:api": "tsx scripts/build-api-reference.ts",
+    "docs:api:check": "tsx scripts/build-api-reference.ts --check"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.12",
@@ -49,11 +51,13 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20.19.43",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5",
