@@ -13,7 +13,7 @@ describe('customer reorder', () => {
     expect(ownsReorder({...order,customer_id:null,guest_session_id:'g'},{...actor,customerId:null,guestSessionId:'g'})).toBe(true);
   });
   const dish = {id:'dish',name:'Rice',pricePaise:200, dietaryType:'VEG' as const,prepTimeMinutes:10} as Parameters<typeof rebuildReorder>[1][number];
-  const line = {menu_item_id:'dish',item_name_snapshot:'Rice',quantity:2,unit_price_snapshot_paise:100,customization_snapshot:[],special_instructions:null} as DbOrderItemRow;
+  const line: DbOrderItemRow = {id:'line', restaurant_id:'r', order_id:'order', menu_item_id:'dish', item_name_snapshot:'Rice', quantity:2, unit_price_snapshot_paise:100, customization_snapshot:[], special_instructions:null, total_price_paise:200, created_at:'2026-01-01T00:00:00Z'};
   it('uses current prices and skips missing items without losing valid lines', () => {
     const result = rebuildReorder([line,{...line,menu_item_id:'missing'}],[dish],[],()=>true);
     expect(result.items).toHaveLength(1);
