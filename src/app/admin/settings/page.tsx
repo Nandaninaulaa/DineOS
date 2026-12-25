@@ -329,7 +329,7 @@ export default function AdminSettingsPage() {
                 <h3 className="text-sm font-medium text-[#171717]">Discount rules</h3>
                 <p className="text-xs text-[#737373]">Only the highest-priority eligible rule is applied. Amounts are rounded to the nearest paise.</p>
               </div>
-              {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setForm({
+              {canManagePricing && <Button type="button" variant="outline" size="sm" onClick={() => setForm({
                 ...form,
                 taxConfig: { ...form.taxConfig, discountRules: [...(form.taxConfig.discountRules ?? []), {
                   id: crypto.randomUUID(), label: 'New discount', enabled: false, type: 'PERCENTAGE', value: 10, priority: 100,
@@ -365,7 +365,7 @@ export default function AdminSettingsPage() {
                 <div className="flex items-center justify-between gap-3">
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!canManagePricing} checked={rule.enabled}
                     onChange={(e) => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).map((item, i) => i === index ? { ...item, enabled: e.target.checked } : item) } })} /> Enabled</label>
-                  {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).filter((item) => item.id !== rule.id) } })}>Remove</Button>}
+                  {canManagePricing && <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, taxConfig: { ...form.taxConfig, discountRules: (form.taxConfig.discountRules ?? []).filter((item) => item.id !== rule.id) } })}>Remove</Button>}
                 </div>
               </div>
             ))}
