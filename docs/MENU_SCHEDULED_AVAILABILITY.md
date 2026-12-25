@@ -30,7 +30,7 @@ transaction.
 
 ## Database deployment
 
-Apply `supabase/migrations/00007_scheduled_menu_availability.sql` before
+Apply `supabase/migrations/00017_scheduled_menu_availability.sql` before
 deploying the application. The migration adds a nullable JSONB
 `menu_items.availability_windows` column with SQL validation, and an order-item
 insert guard that evaluates windows using `AT TIME ZONE restaurants.timezone`.
