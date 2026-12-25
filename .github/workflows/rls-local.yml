@@ -23,9 +23,21 @@ jobs:
         run: |
           grep -qx 'port = 54322' supabase/config.toml
           grep -qx 'project_id = "restro-os"' supabase/config.toml
+      - name: Prepare isolated migration workspace
+        run: |
+          workspace="$(mktemp -d)"
+          cp -a supabase "$workspace/supabase"
+          bash tests/rls/prepare-local-migrations.sh "$workspace"
+          echo "RLS_WORKSPACE=$workspace" >> "$GITHUB_ENV"
       - name: Start isolated local Supabase
-        run: supabase start
+        run: supabase --workdir "$RLS_WORKSPACE" start
       - name: Apply local migrations and seed
-        run: supabase db reset --local
+        run: supabase --workdir "$RLS_WORKSPACE" db reset --local
       - name: RLS integration tests (never production)
         run: bash tests/rls/run-local.sh
+      - name: Stop isolated Supabase
+        if: always()
+        run: |
+          if [ -n "${RLS_WORKSPACE:-}" ]; then
+            supabase --workdir "$RLS_WORKSPACE" stop --no-backup
+          fi

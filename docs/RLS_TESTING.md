@@ -68,3 +68,7 @@ assertion fail; restore migrations with `supabase db reset --local`.
 The scanner checks explicit `use client` modules and `src/lib/supabase/client.ts` for known privileged credential identifiers. It does not follow imports, re-exports, aliases or dynamic imports, inspect generated bundles, or detect arbitrary secret values. A passing scan is not proof that a client dependency is safe. Review transitive imports and production browser bundles separately. This limitation is intentional for this lightweight regression check.
 
 Ingredient write regression checks additionally exercise same-tenant and cross-tenant direct INSERT, UPDATE and DELETE as owner A, with privileged post-checks that both original fixtures remain unchanged and no unauthorized ingredient persists.
+
+## Temporary CI migration compatibility
+
+Upstream currently contains two migrations with version 00015. The dedicated RLS workflow copies the Supabase directory into a disposable workspace and assigns unique sequential versions in original lexical order, preserving every SQL file and its execution order. Both startup and reset use that workspace. This validates schema and policy behavior on a fresh database, not the deployability of the original migration history. Production migration reconciliation remains a separate maintainer task. Never deploy the temporary migration files. Remove this compatibility step once upstream versions are reconciled.
