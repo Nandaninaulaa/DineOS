@@ -216,47 +216,6 @@ if (sequence === requestSequence.current) {
         </div>
       </div>
 
-      {/* Estimates are advisory and deliberately disappear when stale or delayed. */}
-      {estimate && (
-        <Card className="space-y-2 p-4" >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#171717]">Estimated preparation & waiting time</h2>
-            <Badge tone="neutral">Estimate, not a guaranteed ready time</Badge>
-          </div>
-          {estimate.kind === 'waiting' || estimate.kind === 'preparing' ? (
-            <div className="space-y-1" role="status" aria-live="polite">
-              <p className="text-2xl font-semibold tabular-nums text-[#171717]">
-                About {estimate.remainingMinutes} min remaining
-              </p>
-              <p className="text-xs text-[#525252]">
-                {estimate.kind === 'waiting'
-                  ? 'Waiting for the kitchen to begin preparation.'
-                  : 'The kitchen is preparing your order.'}
-                {' '}Based on a {estimate.estimatedPrepMinutes}-minute preparation estimate for the slowest dish.
-              </p>
-            </div>
-          ) : (
-            <p className="text-sm text-[#525252]" role="status">
-              {estimate.kind === 'ready'
-                ? 'Your order is ready. The serving time may vary.'
-                : estimate.kind === 'served'
-                ? 'Your order has been served.'
-                : estimate.kind === 'complete'
-                ? 'Order completed.'
-                : estimate.kind === 'cancelled'
-                ? 'Order cancelled. No preparation countdown is shown.'
-                : estimate.kind === 'delayed'
-                ? 'Preparation is taking longer than estimated. Please check the live order status.'
-                : 'A reliable preparation estimate is temporarily unavailable. The kitchen status is still shown above.'}
-            </p>
-          )}
-          <p className="text-xs text-[#737373]">
-            Times are approximate and may change if the kitchen updates the order.
-            We do not promise an exact ready time.
-          </p>
-        </Card>
-      )}
-
 {estimate && (
   <Card className="space-y-2 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">

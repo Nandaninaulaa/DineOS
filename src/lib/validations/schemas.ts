@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateAvailabilitySchedule, type Weekday } from '@/services/menu/availability';
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -199,6 +200,17 @@ export const menuCustomizationInputSchema = z.object({
   displayOrder: z.coerce.number().int().min(0).default(0),
 });
 
+export const availabilityWindowSchema = z.object({
+  day: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]) as z.ZodType<Weekday>,
+  start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+}).strict();
+
+export const availabilityScheduleSchema = z.array(availabilityWindowSchema).min(1).max(56)
+  .refine((windows) => validateAvailabilitySchedule(windows).valid, {
+    message: 'Invalid or overlapping weekly schedule',
+  }).nullable();
+
 export const menuItemSchema = z.object({
   categoryId: z.string().uuid('Valid category required'),
   name: z.string().trim().min(2, 'Dish name is required').max(120),
@@ -207,6 +219,7 @@ export const menuItemSchema = z.object({
   imageUrl: z.string().trim().url('Valid image URL required').optional().or(z.literal('')),
   dietaryType: z.enum(['VEG', 'NON_VEG', 'EGG', 'VEGAN']).default('VEG'),
   prepTimeMinutes: z.coerce.number().int().min(0).max(240).default(15),
+  availabilityWindows: availabilityScheduleSchema.optional(),
   isAvailable: z.boolean().default(true),
   isPopular: z.boolean().default(false),
   isRecommended: z.boolean().default(false),

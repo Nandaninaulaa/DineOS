@@ -40,6 +40,7 @@ import {
 } from '@/services/orders/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
 import { estimateOrderPreparation } from '@/services/orders/preparation-estimate';
+import { getMenuAvailability } from '@/services/menu/availability';
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
@@ -226,6 +227,15 @@ export async function placeCustomerOrder(
     }
     if (!found.isAvailable) {
       throw new DomainError(`"${found.name}" is currently out of stock.`, 409);
+    }
+    const availability = getMenuAvailability({
+      isArchived: found.isArchived,
+      isAvailable: found.isAvailable,
+      schedule: found.availabilityWindows,
+      timeZone: restaurant.timezone,
+    });
+    if (!availability.available) {
+      throw new DomainError(`"${found.name}" is outside its scheduled serving hours.`, 409);
     }
   }
 

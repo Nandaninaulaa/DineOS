@@ -41,6 +41,7 @@ interface MenuItemRow {
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';
   prepTimeMinutes: number;
   isAvailable: boolean;
+  availabilityReason?: 'AVAILABLE' | 'ARCHIVED' | 'MANUALLY_DISABLED' | 'OUTSIDE_SCHEDULE' | 'INVALID_SCHEDULE';
   isPopular: boolean;
   isRecommended: boolean;
   customizations: CustomizationRow[];
@@ -119,10 +120,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   }, [initialSlug, setRestaurantConfig, t]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadMenu();
-    }, 0);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { void loadMenu(); }, 0);
+    const interval = setInterval(() => { void loadMenu(); }, 60_000);
+    return () => { clearTimeout(timer); clearInterval(interval); };
   }, [loadMenu]);
 
   const openItemModal = (item: MenuItemRow) => {
@@ -144,7 +144,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
 
   const handleQuickAdd = (item: MenuItemRow) => {
     if (!data?.canOrder) return;
-    if (!item.isAvailable) return;
+    if (!item.isAvailable) {
+      toast({ title: item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'This dish is outside serving hours.' : 'This dish is not currently available.', kind: 'info' });
+      return;
+    }
     if (item.customizations.length > 0) {
       openItemModal(item);
       return;
@@ -501,7 +504,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       {item.customizations.length > 0 && (
                         <Badge tone="neutral">{t('menu.customizable')}</Badge>
                       )}
-                      {!item.isAvailable && <Badge tone="red">{t('menu.outOfStock')}</Badge>}
+                      {!item.isAvailable && (
+                        <Badge tone="red">{item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'Outside serving hours' : item.availabilityReason === 'INVALID_SCHEDULE' ? 'Schedule unavailable' : t('menu.outOfStock')}</Badge>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -510,7 +515,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   <div className="border-t border-[#171717]/8 px-4 py-3 flex items-center justify-between gap-2">
                     {!item.isAvailable ? (
                       <span className="text-xs font-medium text-[#737373]">
-                        {t('menu.unavailableNow')}
+                        {item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'Available only during scheduled serving hours' : t('menu.unavailableNow')}
                       </span>
                     ) : simpleCart ? (
                       <div className="flex w-full items-center justify-between">
