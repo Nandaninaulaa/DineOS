@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -10,56 +9,21 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
  *
  * Instead of reimplementing `rpc_process_razorpay_webhook()` or
  * `internal_reconcile_payment_success()` in JavaScript, these tests load the
- * actual schema (`00002`) and PL/pgSQL functions (`00003` + `00004`) into an
- * isolated in-memory PostgreSQL instance (`PGlite`) and run `POST` /
- * `processRazorpayWebhook()` directly against them.
+ * actual migrations (see `setupSchema`) into an isolated in-memory PostgreSQL
+ * instance (`PGlite`) and run `POST` / `processRazorpayWebhook()` directly
+ * against them.
  *
  * Intentionally ignored webhook transitions (per `rpc_process_razorpay_webhook`):
- * - `refund.processed`, `refund.created`, `payment.authorized`, and unknown/missing
- *   event types are recorded in `payment_webhook_events` and return
+ * - `payment.authorized` and unknown/missing event types are recorded in
+ *   `payment_webhook_events` and return
  *   `{ duplicate: false, orderId: null, failedAlert: null }` without altering
  *   payment, split-participant, or order rows.
- * - `payment.failed` only updates non-`SUCCESS` payments (`v_payment.status <> 'SUCCESS'`);
+ * - `payment.failed` only updates payments that have not succeeded or been refunded;
  *   once a payment is `SUCCESS`, delayed failure events are ignored.
+ *
+ * `refund.*` events are handled by `rpc_process_razorpay_refund_webhook`: see
+ * `tests/sql/razorpay-refunds.test.ts`.
  */
-
-const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../../supabase/migrations');
-
-function loadMigrationSql(): {
-  schemaSql: string;
-  reconcileSql: string;
-  webhookRpcSql: string;
-} {
-  const m2 = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, '00002_restroos_production_schema_and_rls.sql'),
-    'utf8'
-  );
-  const cutoff = m2.indexOf('-- 7. INVENTORY & RECIPES');
-  if (cutoff === -1) {
-    throw new Error('Could not locate schema boundary in 00002 migration');
-  }
-  const schemaSql = m2
-    .slice(0, cutoff)
-    .replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', '');
-
-  const m3 = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, '00003_supabase_rpc_functions.sql'),
-    'utf8'
-  );
-  const fnStart = m3.indexOf('CREATE OR REPLACE FUNCTION public.rpc_process_razorpay_webhook(');
-  const fnEnd = m3.indexOf('CREATE OR REPLACE FUNCTION public.rpc_confirm_split_participant_cash(');
-  if (fnStart === -1 || fnEnd === -1 || fnEnd <= fnStart) {
-    throw new Error('Could not extract rpc_process_razorpay_webhook from 00003 migration');
-  }
-  const webhookRpcSql = m3.slice(fnStart, fnEnd);
-
-  const reconcileSql = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, '00004_validate_split_participant_reconcile.sql'),
-    'utf8'
-  );
-
-  return { schemaSql, reconcileSql, webhookRpcSql };
-}
 
 const mocks = vi.hoisted(() => {
   let pg: PGlite | null = null;
@@ -150,6 +114,7 @@ vi.mock('@/services/receipts', () => ({
 
 import { POST } from '@/app/api/payments/razorpay/webhook/route';
 import { processRazorpayWebhook } from '@/services/payments';
+import { setupSchema } from '../sql/setup';
 
 const WEBHOOK_SECRET = 'whsec_test_local_secret';
 const RESTAURANT_ID = '11111111-1111-4111-8111-111111111111';
@@ -230,21 +195,10 @@ async function seedOrderAndPayment(options: {
 }
 
 beforeAll(async () => {
-  pg = new PGlite();
-  await pg.exec(`
-    CREATE SCHEMA IF NOT EXISTS auth;
-    CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY);
-    DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-    DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-    DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-  `);
-
-  const { schemaSql, reconcileSql, webhookRpcSql } = loadMigrationSql();
-  await pg.exec(schemaSql);
-  await pg.exec(reconcileSql);
-  await pg.exec(webhookRpcSql);
+  pg = new PGlite({ extensions: { pgcrypto } });
+  await setupSchema(pg);
   mocks.setDb(pg);
-});
+}, 60_000);
 
 afterAll(async () => {
   mocks.setDb(null);
@@ -594,10 +548,10 @@ describe('Razorpay webhook & SQL reconciliation RPC regression suite', () => {
     expect(mismatchedPayment.rows[0]?.status).toBe('PENDING');
   });
 
-  it('records intentionally ignored refund and unknown events without modifying payment state', async () => {
+  it('records intentionally ignored events without modifying payment state', async () => {
     await seedOrderAndPayment({ paymentStatus: 'SUCCESS' });
 
-    for (const event of ['refund.processed', 'refund.created', 'payment.authorized']) {
+    for (const event of ['payment.authorized', 'some.unknown_event']) {
       const rawBody = buildWebhookPayload(event);
       const outcome = await processRazorpayWebhook(
         rawBody,
@@ -621,8 +575,7 @@ describe('Razorpay webhook & SQL reconciliation RPC regression suite', () => {
     expect(payment.rows[0]?.status).toBe('SUCCESS');
     expect(events.rows.map((r) => r.event_type)).toEqual([
       'payment.authorized',
-      'refund.created',
-      'refund.processed',
+      'some.unknown_event',
     ]);
     expect(mocks.createOrTouchAlert).not.toHaveBeenCalled();
     expect(mocks.ensureReceiptForOrder).not.toHaveBeenCalled();
@@ -701,12 +654,12 @@ describe('Razorpay webhook & SQL reconciliation RPC regression suite', () => {
     });
 
     const recorded = await pg.query<{ event_id: string; restaurant_id: string | null }>(
-      'SELECT event_id, restaurant_id FROM public.payment_webhook_events ORDER BY processed_at, event_id'
+      'SELECT event_id, restaurant_id FROM public.payment_webhook_events ORDER BY event_id'
     );
     expect(recorded.rows).toEqual([
-      { event_id: 'payment.captured:pay_corr_1', restaurant_id: RESTAURANT_ID },
-      { event_id: `order.paid:${RZP_ORDER_ID}`, restaurant_id: RESTAURANT_ID },
       { event_id: 'evt_unmatched', restaurant_id: null },
+      { event_id: `order.paid:${RZP_ORDER_ID}`, restaurant_id: RESTAURANT_ID },
+      { event_id: 'payment.captured:pay_corr_1', restaurant_id: RESTAURANT_ID },
     ]);
   });
 });

@@ -51,7 +51,7 @@ POST admin/menu/csv|Preview or apply CSV import|{csv: string, mode: preview or a
 GET admin/orders|List paginated orders|status, paymentStatus, search, from, to, page, pageSize (10–100)|orders, total, page, pageSize|auto
 GET admin/payment-reconciliation|Get payment reconciliation report|from, to, method, status optional|from, to, timeZone, rows, groups|auto
 GET admin/payments|List payment records|status, method optional|{payments}|auto
-POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment}|auto
+POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment, refund}|auto
 GET admin/procurement|List procurement workspace|search optional|procurement workspace|auto
 POST admin/procurement/orders|Create purchase order|{supplierId, expectedDate, notes, lines}|{order} (201)|auto
 PATCH admin/procurement/orders/[id]|Edit draft purchase order|{supplierId, expectedDate, notes, lines}|{order}|Staff: OWNER, MANAGER · INVENTORY_MANAGE
