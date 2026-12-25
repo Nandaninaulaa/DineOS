@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * must keep the existing error messages, status codes and audit behaviour.
  *
  * Supabase is faked in-memory. The fake RPC mirrors the semantics of
- * supabase/migrations/00012_atomic_pin_login_failure.sql and serialises calls
+ * supabase/migrations/00014_atomic_pin_login_failure.sql and serialises calls
  * per member (as the row lock does), with an artificial delay so concurrent
  * requests overlap.
  */

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
  * Database-backed coverage for staff PIN lockout RPCs (issue #59 / PR #61).
  *
  * These tests load the real schema and
- * `supabase/migrations/00012_atomic_pin_login_failure.sql` and execute
+ * `supabase/migrations/00014_atomic_pin_login_failure.sql` and execute
  * `rpc_record_pin_login_failure()` / `rpc_complete_pin_login()` in PostgreSQL.
  * They do not mock the SQL lockout logic.
  *
@@ -65,7 +65,7 @@ function loadSchemaSql(): string {
 
 function loadPinRpcSql(): string {
   return fs.readFileSync(
-    path.join(MIGRATIONS_DIR, '00012_atomic_pin_login_failure.sql'),
+    path.join(MIGRATIONS_DIR, '00014_atomic_pin_login_failure.sql'),
     'utf8'
   );
 }

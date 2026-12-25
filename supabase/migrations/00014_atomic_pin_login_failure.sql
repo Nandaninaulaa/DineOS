@@ -1,6 +1,8 @@
 -- Make staff PIN failed-attempt tracking atomic under concurrent logins.
 --
--- Run after 00011_order_submission_idempotency.sql. Adds
+-- Run after the latest previously applied migration. On current main that is
+-- 00011_order_submission_idempotency.sql; other open PRs may land 00006,
+-- 00007, 00012 and 00013 first. Adds
 -- rpc_record_pin_login_failure(), which replaces the read-then-write sequence
 -- previously performed by verifyStaffPinLogin() in application code. That
 -- sequence read pin_failed_attempts, computed the next value in Node.js and

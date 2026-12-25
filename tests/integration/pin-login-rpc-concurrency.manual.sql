@@ -1,4 +1,4 @@
--- Manual verification for supabase/migrations/00012_atomic_pin_login_failure.sql
+-- Manual verification for supabase/migrations/00014_atomic_pin_login_failure.sql
 --
 -- Prerequisites:
 --   1. A PostgreSQL database with the DineOS schema (at least migrations 00002

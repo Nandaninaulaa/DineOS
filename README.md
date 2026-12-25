@@ -26,7 +26,7 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
    3. `supabase/migrations/00004_validate_split_participant_reconcile.sql` — updates `internal_reconcile_payment_success()` so a split participant can only be settled against the order and restaurant its parent bill split belongs to. Existing databases only need to run this file.
    4. `supabase/migrations/00005_customer_localization.sql` — adds customer localization settings.
    5. `supabase/migrations/00008_reservations_waitlist.sql` — adds the reservation and waitlist workflow.
-   6. `supabase/migrations/00012_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`, which counts failed staff PIN attempts and applies the lockout atomically under a row lock, and replaces `rpc_complete_pin_login()` so a successful PIN login re-checks the lockout under the same row lock (returning a JSONB outcome instead of VOID) before resetting the counter or creating a session. Run it before deploying the matching application change; existing databases only need to run this file.
+   6. `supabase/migrations/00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`, which counts failed staff PIN attempts and applies the lockout atomically under a row lock, and replaces `rpc_complete_pin_login()` so a successful PIN login re-checks the lockout under the same row lock (returning a JSONB outcome instead of VOID) before resetting the counter or creating a session. Run it before deploying the matching application change; existing databases only need to run this file.
 
 4. Seed development data (`Spice Bistro` demo restaurant, tables, menu, ingredients, recipe):
    - Either run `supabase/seed.sql` in the Supabase SQL Editor, or run:
