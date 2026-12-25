@@ -28,6 +28,20 @@ interface PaymentRow {
   failureReason: string | null;
   confirmedAt: string | null;
   createdAt: string;
+  pendingRefundPaise: number;
+  latestRefund: {
+    id: string;
+    requestKey: string;
+    amountPaise: number;
+    reason: string;
+    status: 'PENDING' | 'PROCESSED' | 'FAILED';
+    failureReason: string | null;
+    providerRefundId: string | null;
+  } | null;
+}
+
+function refundablePaise(p: PaymentRow) {
+  return p.amountPaise - p.refundedAmountPaise - p.pendingRefundPaise;
 }
 
 export default function AdminPaymentsPage() {
@@ -40,6 +54,8 @@ export default function AdminPaymentsPage() {
   const [refundRupees, setRefundRupees] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [requestKey, setRequestKey] = useState('');
+  const [checkingId, setCheckingId] = useState<string | null>(null);
 
   const loadPayments = useCallback(async () => {
     try {
@@ -72,29 +88,66 @@ export default function AdminPaymentsPage() {
     await loadPayments();
   };
 
+  // Returns the HTTP status of a parsed API answer, or null if there was none.
+  const postRefund = async (
+    paymentId: string,
+    body: { requestKey: string; amountPaise: number; reason: string }
+  ) => {
+    try {
+      const res = await fetch(`/api/admin/payments/${paymentId}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: json.error || 'Refund failed', kind: 'error' });
+      } else {
+        toast({
+          title:
+            json.refund?.status !== 'PENDING'
+              ? 'Refund completed'
+              : json.refund.providerRefundId
+                ? 'Razorpay accepted the refund and is processing it'
+                : 'Refund not confirmed yet. Retry it here, not from the Razorpay dashboard.',
+          kind: 'success',
+        });
+      }
+      return res.status;
+    } catch {
+      toast({ title: 'Could not confirm the refund. Check the payment before trying again.', kind: 'error' });
+      return null;
+    } finally {
+      await loadPayments();
+    }
+  };
+
   const handleRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundTarget) return;
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/admin/payments/${refundTarget.id}/refund`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amountPaise: Math.round(Number(refundRupees) * 100),
-          reason: refundReason,
-        }),
+      const status = await postRefund(refundTarget.id, {
+        requestKey,
+        amountPaise: Math.round(Number(refundRupees) * 100),
+        reason: refundReason,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        toast({ title: json.error || 'Refund failed', kind: 'error' });
-        return;
-      }
-      toast({ title: 'Refund recorded', kind: 'success' });
-      setRefundTarget(null);
-      await loadPayments();
+      // 502 means the refund failed; any other error keeps the key so a retry cannot repeat a Razorpay refund.
+      if (status === 502) setRequestKey(crypto.randomUUID());
+      else if (status === 200) setRefundTarget(null);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleCheckRefund = async (p: PaymentRow) => {
+    if (!p.latestRefund) return;
+    const { requestKey, amountPaise, reason } = p.latestRefund;
+    setCheckingId(p.id);
+    try {
+      await postRefund(p.id, { requestKey, amountPaise, reason });
+    } finally {
+      setCheckingId(null);
     }
   };
 
@@ -179,6 +232,16 @@ export default function AdminPaymentsPage() {
                           Refunded {formatINR(p.refundedAmountPaise)}
                         </span>
                       )}
+                      {p.pendingRefundPaise > 0 && (
+                        <span className="block text-[11px] text-[#b45309]">
+                          Refund of {formatINR(p.pendingRefundPaise)} pending
+                        </span>
+                      )}
+                      {p.latestRefund?.status === 'FAILED' && (
+                        <span className="block text-[11px] text-[#dc2626]">
+                          Refund failed: {p.latestRefund.failureReason}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-[#525252]">
                       {p.razorpayPaymentId || p.razorpayOrderId || p.failureReason || '—'}
@@ -197,16 +260,25 @@ export default function AdminPaymentsPage() {
                           Confirm cash
                         </Button>
                       )}
-                      {(p.status === 'SUCCESS' || p.status === 'PARTIALLY_REFUNDED') && (
+                      {p.latestRefund?.status === 'PENDING' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={checkingId === p.id}
+                          onClick={() => void handleCheckRefund(p)}
+                        >
+                          {p.latestRefund.providerRefundId ? 'Check refund status' : 'Retry refund'}
+                        </Button>
+                      )}
+                      {(p.status === 'SUCCESS' || p.status === 'PARTIALLY_REFUNDED') && refundablePaise(p) > 0 && (
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => {
                             setRefundTarget(p);
-                            setRefundRupees(
-                              ((p.amountPaise - p.refundedAmountPaise) / 100).toFixed(2)
-                            );
+                            setRefundRupees((refundablePaise(p) / 100).toFixed(2));
                             setRefundReason('');
+                            setRequestKey(crypto.randomUUID());
                           }}
                         >
                           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -233,6 +305,7 @@ export default function AdminPaymentsPage() {
             type="number"
             step="0.01"
             min="1"
+            max={refundTarget ? (refundablePaise(refundTarget) / 100).toFixed(2) : undefined}
             required
             value={refundRupees}
             onChange={(e) => setRefundRupees(e.target.value)}

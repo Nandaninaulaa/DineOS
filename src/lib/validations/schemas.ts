@@ -246,6 +246,7 @@ export const verifyRazorpayPaymentSchema = z.object({
 });
 
 export const refundPaymentSchema = z.object({
+  requestKey: z.string().uuid('Invalid refund request key'),
   amountPaise: z.coerce.number().int().positive('Refund amount must be positive'),
   reason: z.string().trim().min(3, 'Refund reason required').max(300),
 });

@@ -45,7 +45,7 @@ GET admin/menu/csv|Download menu CSV|download=template or export|CSV attachment|
 POST admin/menu/csv|Preview or apply CSV import|{csv: string, mode: preview or apply}|{preview} or {report}|auto
 GET admin/orders|List paginated orders|status, paymentStatus, search, from, to, page, pageSize (10–100)|orders, total, page, pageSize|auto
 GET admin/payments|List payment records|status, method optional|{payments}|auto
-POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment}|auto
+POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment, refund}|auto
 GET admin/feedback|List feedback analytics|from, to, complaintsOnly=true optional|feedback workspace|auto
 GET admin/inventory|List inventory workspace|—|inventory workspace|auto
 POST admin/inventory|Create ingredient|createIngredient|{ingredient} (201)|auto

@@ -126,7 +126,9 @@ README for the exact setup steps):
    splitting, Razorpay webhook reconciliation.
 3. `00004_validate_split_participant_reconcile.sql` — a follow-up hardening
    of the split-participant reconciliation RPC.
-4. `00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
+4. `00006_razorpay_refund_confirmation.sql` — the `payment_refunds` table and
+   the RPCs that reserve, record and reconcile refunds.
+5. `00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
    which records failed staff PIN attempts and the lockout atomically, and
    makes successful PIN completion re-check the lockout under a row lock.
 
@@ -189,6 +191,23 @@ Cash is a first-class path too: waiters confirm cash collection
 `src/app/api/split-participants/[participantId]/confirm-cash`), and refunds
 are issued from the admin console.
 
+Refunds of Razorpay payments are reserved in `payment_refunds`, sent to
+Razorpay with the refund id as the idempotency key, and count as refunded only
+once Razorpay reports them processed. Unknown outcomes (timeouts, 5xx) stay
+pending. The admin retry looks the refund up and, if Razorpay does not list it,
+resends the identical request with the same key. The key does not cover refunds
+made in the Razorpay dashboard, so do not refund there while one is pending. A
+refund is marked failed only when Razorpay rejects it or reports it failed. The
+`refund.created`, `refund.processed` and `refund.failed` webhooks, which the
+Razorpay webhook must subscribe to, resolve pending refunds too.
+
+A refund event that cannot be applied yet, because its payment is not recorded
+as captured or the amount exceeds the remaining balance, stays `PENDING` in
+`payment_webhook_events` instead of being consumed. Capturing the payment
+replays its pending events in the same transaction, and delivering the same
+event again retries it. An event over the balance of an already captured payment
+stays `PENDING` for manual review.
+
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.
 
@@ -213,6 +232,8 @@ Tests use Vitest (`vitest.config.ts`) and live under `tests/`:
   analytics CSV export, Supabase mappers, origin handling.
 - `tests/integration/` — API route behaviour with mocked Supabase
   (`tests/mocks/`).
+- `tests/sql/` — the real migrations and refund RPCs on in-process PGlite, plus
+  a locking suite that needs a real PostgreSQL server.
 - `tests/phase*/` — broader scenario suites grouped by delivery phase.
 
 Run them with:
@@ -222,6 +243,17 @@ npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
 npm run lint        # eslint
 npm run build       # production build
+```
+
+PGlite has a single connection, so blocking between transactions is tested
+separately. That suite is skipped unless `TEST_DATABASE_URL` points at a
+disposable PostgreSQL server. It creates and drops its own database, but leaves
+the `anon`, `authenticated` and `service_role` roles on the server. For example:
+
+```bash
+docker run --rm -d --name dineos-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54329/postgres npx vitest run tests/sql
+docker stop dineos-test-pg
 ```
 
 Pull requests are checked for lint, types, tests and build. New business
