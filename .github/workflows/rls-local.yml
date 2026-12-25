@@ -16,7 +16,9 @@ jobs:
         run: node tests/rls/check-client-secrets.mjs
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0
+      - name: Verify Supabase CLI version
+        run: supabase --version
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Verify local ports
