@@ -155,6 +155,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     addItem({
       menuItem: {
         id: item.id,
+        categoryId: item.categoryId,
         name: item.name,
         translations: item.translations,
         pricePaise: item.pricePaise,
@@ -230,6 +231,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     addItem({
       menuItem: {
         id: customTarget.id,
+        categoryId: customTarget.categoryId,
         name: customTarget.name,
         translations: customTarget.translations,
         pricePaise: customTarget.pricePaise,

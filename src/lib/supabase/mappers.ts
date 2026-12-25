@@ -264,6 +264,7 @@ export function mapOrder(row: DbOrderRow): OrderModel {
     preferredPaymentMethod: row.preferred_payment_method,
     specialInstructions: row.special_instructions,
     idempotencyKey: row.idempotency_key ?? null,
+    pricingSnapshot: row.pricing_snapshot ?? {},
     inventoryDeductedAt: row.inventory_deducted_at,
     inventoryRestoredAt: row.inventory_restored_at,
     createdAt: row.created_at,

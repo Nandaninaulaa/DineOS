@@ -39,6 +39,8 @@ export interface CustomerContextPayload {
         taxRatePercent: number;
         serviceChargePercent: number;
         pricesIncludeTax?: boolean;
+        serviceChargeApplyAfterDiscount?: boolean;
+        discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; startsAt?: string | null; endsAt?: string | null; minimumSubtotalPaise?: number; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
       };
       paymentConfig: {
         allowCash: boolean;

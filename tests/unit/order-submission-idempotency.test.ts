@@ -262,7 +262,7 @@ function createFakeOrderDb() {
   let lockPromise: Promise<void> = Promise.resolve();
 
   const rpc = async (fn: string, params: Record<string, unknown>) => {
-    if (fn !== 'rpc_place_customer_order') {
+    if (fn !== 'rpc_place_customer_order_with_pricing_snapshot') {
       return { data: null, error: { message: `Unexpected RPC ${fn}` } };
     }
 
