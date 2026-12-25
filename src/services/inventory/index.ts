@@ -14,12 +14,22 @@ import {
   upsertRecipeSchema,
 } from '@/lib/validations/schemas';
 import { createOrTouchAlert } from '@/services/alerts';
-import { isLowStock } from '@/services/inventory/logic';
+import {
+  buildStockMovementsCsv,
+  buildStockOverviewCsv,
+  inventoryCsvFilename,
+  isLowStock,
+  parseMovementExportRange,
+  type MovementExportRange,
+  type StockExportRow,
+  type StockMovementExportRow,
+} from '@/services/inventory/logic';
 import { buildAlertDedupeKey } from '@/services/orders/logic';
 import type {
   DbIngredientRow,
   DbInventoryRow,
   DbMenuItemRow,
+  DbProfileRow,
   DbRecipeIngredientRow,
   DbRecipeRow,
   DbStockMovementRow,
@@ -306,4 +316,189 @@ export async function upsertRecipe(
   );
 
   return mapRecipe(recipeRow);
+}
+
+const EXPORT_PAGE_SIZE = 1000;
+
+/**
+ * Read every page of a query instead of a single capped select, so large
+ * histories are exported in full rather than silently truncated at the
+ * PostgREST row limit. `buildPage` must apply a stable ordering.
+ */
+async function fetchAllPages<T>(
+  buildPage: (from: number, to: number) => PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+  }>,
+  context: string
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += EXPORT_PAGE_SIZE) {
+    const page = unwrapList(
+      (await buildPage(offset, offset + EXPORT_PAGE_SIZE - 1)) as {
+        data: T[] | null;
+        error: never;
+      },
+      context
+    );
+    rows.push(...page);
+    if (page.length < EXPORT_PAGE_SIZE) return rows;
+  }
+}
+
+export interface InventoryCsvExport {
+  filename: string;
+  csv: string;
+  rowCount: number;
+}
+
+/**
+ * CSV export for the active restaurant only. Callers must already have
+ * checked the inventory permission; every query here is additionally
+ * scoped by restaurant_id so another tenant's rows can never leak in.
+ */
+export async function exportInventoryCsv(
+  restaurantId: string,
+  kind: 'stock' | 'movements',
+  rangeInput?: { from?: string | null; to?: string | null }
+): Promise<InventoryCsvExport> {
+  const db = requireSupabaseDb();
+
+  if (kind === 'stock') {
+    const [ingRows, invRows] = await Promise.all([
+      fetchAllPages<DbIngredientRow>(
+        (from, to) =>
+          db
+            .from('ingredients')
+            .select('*')
+            .eq('restaurant_id', restaurantId)
+            .eq('is_active', true)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to)
+            .returns<DbIngredientRow[]>(),
+        'exportStockIngredients'
+      ),
+      fetchAllPages<DbInventoryRow>(
+        (from, to) =>
+          db
+            .from('inventory')
+            .select('*')
+            .eq('restaurant_id', restaurantId)
+            .order('ingredient_id', { ascending: true })
+            .range(from, to)
+            .returns<DbInventoryRow[]>(),
+        'exportStockInventory'
+      ),
+    ]);
+
+    const invByIng = new Map(invRows.map((inv) => [inv.ingredient_id, mapInventory(inv)]));
+    const rows: StockExportRow[] = ingRows.map((row) => {
+      const ing = mapIngredient(row);
+      const inv = invByIng.get(ing.id);
+      const currentQuantity = Number(inv?.currentQuantity ?? 0);
+      const lowStockThreshold = Number(inv?.lowStockThreshold ?? 0);
+      return {
+        ingredient: ing.name,
+        sku: ing.sku,
+        unit: ing.unit,
+        supplier: ing.supplier,
+        currentQuantity,
+        lowStockThreshold,
+        isLowStock: isLowStock(currentQuantity, lowStockThreshold),
+        costPerUnitPaise: ing.costPerUnitPaise,
+        updatedAt: inv?.updatedAt ?? ing.updatedAt,
+      };
+    });
+
+    return {
+      filename: inventoryCsvFilename('stock'),
+      csv: buildStockOverviewCsv(rows),
+      rowCount: rows.length,
+    };
+  }
+
+  let range: MovementExportRange;
+  try {
+    range = parseMovementExportRange(rangeInput?.from, rangeInput?.to);
+  } catch (err) {
+    throw new DomainError(err instanceof Error ? err.message : 'Invalid date range', 400);
+  }
+
+  const [movementRows, ingRows] = await Promise.all([
+    fetchAllPages<DbStockMovementRow>((from, to) => {
+      let query = db
+        .from('stock_movements')
+        .select('*')
+        .eq('restaurant_id', restaurantId);
+      if (range.fromIso) query = query.gte('created_at', range.fromIso);
+      if (range.toExclusiveIso) query = query.lt('created_at', range.toExclusiveIso);
+      return query
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+        .returns<DbStockMovementRow[]>();
+    }, 'exportStockMovements'),
+    // No is_active filter: history can reference since-deactivated items,
+    // and their name/SKU/unit should still show in the export.
+    fetchAllPages<DbIngredientRow>(
+      (from, to) =>
+        db
+          .from('ingredients')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('id', { ascending: true })
+          .range(from, to)
+          .returns<DbIngredientRow[]>(),
+      'exportMovementIngredients'
+    ),
+  ]);
+
+  const ingById = new Map(ingRows.map((row) => [row.id, mapIngredient(row)]));
+
+  const actorIds = Array.from(
+    new Set(
+      movementRows
+        .map((row) => row.performed_by)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const actorNameById = new Map<string, string>();
+  if (actorIds.length > 0) {
+    const profiles = unwrapList(
+      await db
+        .from('profiles')
+        .select('id, full_name')
+        .in('id', actorIds)
+        .returns<Array<Pick<DbProfileRow, 'id' | 'full_name'>>>(),
+      'exportMovementActors'
+    );
+    for (const profile of profiles) {
+      // Fall back to the user ID, never the profile email.
+      actorNameById.set(profile.id, profile.full_name?.trim() || profile.id);
+    }
+  }
+
+  const rows: StockMovementExportRow[] = movementRows.map((row) => {
+    const mv = mapStockMovement(row);
+    const ing = ingById.get(mv.ingredientId);
+    return {
+      timestamp: mv.createdAt,
+      ingredient: ing?.name ?? 'Ingredient',
+      sku: ing?.sku ?? null,
+      unit: ing?.unit ?? '',
+      supplier: ing?.supplier ?? null,
+      movementType: mv.movementType,
+      quantityDelta: Number(mv.quantityDelta),
+      balanceAfter: Number(mv.balanceAfter),
+      notes: mv.notes,
+      actor: mv.performedBy ? (actorNameById.get(mv.performedBy) ?? mv.performedBy) : null,
+    };
+  });
+
+  return {
+    filename: inventoryCsvFilename('movements', range),
+    csv: buildStockMovementsCsv(rows),
+    rowCount: rows.length,
+  };
 }

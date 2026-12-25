@@ -1,6 +1,6 @@
 -- Make staff PIN failed-attempt tracking atomic under concurrent logins.
 --
--- Run after 00004_validate_split_participant_reconcile.sql. Adds
+-- Run after 00011_order_submission_idempotency.sql. Adds
 -- rpc_record_pin_login_failure(), which replaces the read-then-write sequence
 -- previously performed by verifyStaffPinLogin() in application code. That
 -- sequence read pin_failed_attempts, computed the next value in Node.js and

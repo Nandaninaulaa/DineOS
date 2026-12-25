@@ -57,6 +57,7 @@ export async function getPublicRestaurantBySlug(slug: string) {
     email: restaurant.email,
     currency: restaurant.currency,
     timezone: restaurant.timezone,
+    languageConfig: restaurant.languageConfig,
     restaurantType: restaurant.restaurantType,
     openingHours: restaurant.openingHours,
     taxConfig: restaurant.taxConfig,
@@ -149,6 +150,7 @@ export async function updateRestaurantSettings(
           razorpayKeySecretEncrypted: encryptedSecret,
         },
         ordering_preferences: input.orderingPreferences,
+        language_config: input.languageConfig ?? current.languageConfig,
         onboarding_progress: updatedProgress,
         updated_at: new Date().toISOString(),
       })

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, History, Package, Plus, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Download, History, Package, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -89,6 +89,9 @@ export default function AdminInventoryPage() {
   >([]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [exporting, setExporting] = useState<'stock' | 'movements' | null>(null);
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
 
   const loadData = useCallback(async () => {
     try {
@@ -226,6 +229,41 @@ export default function AdminInventoryPage() {
     }
   };
 
+  const handleExport = async (type: 'stock' | 'movements') => {
+    setExporting(type);
+    try {
+      const params = new URLSearchParams({ type });
+      if (type === 'movements') {
+        if (exportFrom) params.set('from', exportFrom);
+        if (exportTo) params.set('to', exportTo);
+      }
+      const res = await fetch(`/api/admin/inventory/export?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        toast({ title: json?.error || 'Export failed', kind: 'error' });
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const filename =
+        disposition.match(/filename="([^"]+)"/)?.[1] || `dineos-inventory-${type}.csv`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      // Delay revoking so the browser has started the download first.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ title: 'CSV export downloaded', kind: 'success' });
+    } catch {
+      toast({ title: 'Export failed', kind: 'error' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   if (loading) return <Spinner label="Loading inventory and recipes..." />;
 
   return (
@@ -240,6 +278,14 @@ export default function AdminInventoryPage() {
         </div>
 
         <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() => void handleExport('stock')}
+            loading={exporting === 'stock'}
+          >
+            <Download className="h-4 w-4" strokeWidth={1.75} />
+            Export stock CSV
+          </Button>
           <Button variant="outline" onClick={() => openRecipeModal()} disabled={menuItems.length === 0}>
             <BookOpen className="h-4 w-4" strokeWidth={1.75} />
             Configure recipe
@@ -383,7 +429,32 @@ export default function AdminInventoryPage() {
       )}
 
       {tab === 'HISTORY' && (
-        movements.length === 0 ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <Input
+              label="From"
+              type="date"
+              value={exportFrom}
+              max={exportTo || undefined}
+              onChange={(e) => setExportFrom(e.target.value)}
+            />
+            <Input
+              label="To"
+              type="date"
+              value={exportTo}
+              min={exportFrom || undefined}
+              onChange={(e) => setExportTo(e.target.value)}
+            />
+            <Button
+              variant="outline"
+              onClick={() => void handleExport('movements')}
+              loading={exporting === 'movements'}
+            >
+              <Download className="h-4 w-4" strokeWidth={1.75} />
+              Export movements CSV
+            </Button>
+          </div>
+          {movements.length === 0 ? (
           <EmptyState title="No stock movements recorded" />
         ) : (
           <Card className="overflow-hidden">
@@ -424,7 +495,8 @@ export default function AdminInventoryPage() {
               </table>
             </div>
           </Card>
-        )
+          )}
+        </div>
       )}
 
       {/* Add Ingredient Modal */}

@@ -16,6 +16,14 @@ import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
 import { cn, formatDateTime } from '@/lib/utils';
 import {
+  canAdvanceTicket,
+  isEditableTarget,
+  KDS_SHORTCUT_REFERENCE,
+  nextFocusIndex,
+  nextKitchenStatus,
+  resolveKdsShortcut,
+} from '@/components/kitchen/kds-shortcuts';
+import {
   sortKitchenTickets,
   type KitchenProjectedTicket,
   type KitchenTicketSortMode,
@@ -82,6 +90,11 @@ export function KitchenBoardClient({
   const [search, setSearch] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const ticketRefs = useRef(new Map<string, HTMLElement>());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const knownPlacedIdsRef = useRef<Set<string> | null>(null);
@@ -141,28 +154,34 @@ export function KitchenBoardClient({
     onChange: loadOrders,
   });
 
-  const handleTransition = async (orderId: string, nextStatus: OrderStatus) => {
-    setBusyId(orderId);
-    try {
-      const res = await fetch(`/api/orders/${orderId}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        toast({ title: json.error || 'Could not update order', kind: 'error' });
-        return;
+  // Stabilised so the keyboard listener below can depend on it (and on
+  // loadOrders, which closes over soundEnabled/view) instead of risking
+  // a stale closure. toast is already a stable useCallback.
+  const handleTransition = useCallback(
+    async (orderId: string, nextStatus: OrderStatus) => {
+      setBusyId(orderId);
+      try {
+        const res = await fetch(`/api/orders/${orderId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          toast({ title: json.error || 'Could not update order', kind: 'error' });
+          return;
+        }
+        toast({
+          title: `Order #${json.order.orderNumber} → ${nextStatus}`,
+          kind: 'success',
+        });
+        await loadOrders();
+      } finally {
+        setBusyId(null);
       }
-      toast({
-        title: `Order #${json.order.orderNumber} → ${nextStatus}`,
-        kind: 'success',
-      });
-      await loadOrders();
-    } finally {
-      setBusyId(null);
-    }
-  };
+    },
+    [loadOrders, toast]
+  );
 
   const filteredTickets = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -205,6 +224,82 @@ export function KitchenBoardClient({
           { key: 'COMPLETED', label: `Completed (${counts.COMPLETED ?? 0})` },
           { key: 'CANCELLED', label: `Cancelled (${counts.CANCELLED ?? 0})` },
         ];
+
+  // Keyboard shortcuts (see kds-shortcuts.ts for the rules). Enter only
+  // selects the focused ticket; advancing goes through the same
+  // handleTransition path as the on-card button, so the status API's
+  // validation and role checks still decide.
+  useEffect(() => {
+    const focusTicketAt = (index: number) => {
+      const ticket = filteredTickets[index];
+      if (!ticket) return;
+      setFocusedTicketId(ticket.id);
+      const el = ticketRefs.current.get(ticket.id);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'nearest' });
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = resolveKdsShortcut(event, {
+        editable: isEditableTarget(event.target),
+        helpOpen: showShortcuts,
+      });
+      if (!action) return;
+      const focusedIndex = filteredTickets.findIndex((t) => t.id === focusedTicketId);
+      const focused = focusedIndex >= 0 ? filteredTickets[focusedIndex] : null;
+
+      switch (action.type) {
+        case 'move':
+          event.preventDefault();
+          focusTicketAt(nextFocusIndex(focusedIndex, filteredTickets.length, action.delta));
+          break;
+        case 'first':
+          event.preventDefault();
+          focusTicketAt(0);
+          break;
+        case 'last':
+          event.preventDefault();
+          focusTicketAt(filteredTickets.length - 1);
+          break;
+        case 'select':
+          // A focused button already handles Enter natively; only claim
+          // it when focus is on a ticket card / the board itself.
+          if ((event.target as HTMLElement | null)?.tagName === 'BUTTON') return;
+          if (focused) {
+            event.preventDefault();
+            setSelectedTicketId(focused.id);
+          }
+          break;
+        case 'advance':
+          if (view === 'active' && canAdvanceTicket(focused, busyId)) {
+            event.preventDefault();
+            const next = nextKitchenStatus(focused.status);
+            if (next) void handleTransition(focused.id, next);
+          }
+          break;
+        case 'refresh':
+          event.preventDefault();
+          void loadOrders();
+          break;
+        case 'focus-search':
+          event.preventDefault();
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+          break;
+        case 'toggle-help':
+          event.preventDefault();
+          setShowShortcuts((open) => !open);
+          break;
+        case 'close-help':
+          event.preventDefault();
+          setShowShortcuts(false);
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busyId, filteredTickets, focusedTicketId, handleTransition, loadOrders, showShortcuts, view]);
 
   return (
     <div className="space-y-5">
@@ -268,6 +363,16 @@ export function KitchenBoardClient({
 
           <button
             type="button"
+            onClick={() => setShowShortcuts((open) => !open)}
+            aria-expanded={showShortcuts}
+            aria-label="Keyboard shortcuts"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-[#d4d4d8] hover:bg-white/10"
+          >
+            Shortcuts (?)
+          </button>
+
+          <button
+            type="button"
             onClick={() => void loadOrders()}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-[#d4d4d8] hover:bg-white/10"
           >
@@ -276,6 +381,29 @@ export function KitchenBoardClient({
           </button>
         </div>
       </div>
+
+      {showShortcuts && (
+        <div
+          role="region"
+          aria-label="Keyboard shortcuts"
+          className="rounded-xl border border-white/10 bg-[#19191b] px-4 py-3 text-xs text-[#d4d4d8]"
+        >
+          <p className="mb-2 font-semibold text-white">Keyboard shortcuts</p>
+          <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            {KDS_SHORTCUT_REFERENCE.map((shortcut) => (
+              <li key={shortcut.keys} className="flex items-baseline gap-2">
+                <kbd className="min-w-14 rounded bg-white/10 px-1.5 py-0.5 text-center font-mono text-[11px] text-white">
+                  {shortcut.keys}
+                </kbd>
+                <span>{shortcut.action}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[#a1a1a6]">
+            Shortcuts pause while you are typing in search or another field.
+          </p>
+        </div>
+      )}
 
       {stockAlerts.length > 0 && view === 'active' && (
         <div
@@ -338,6 +466,7 @@ export function KitchenBoardClient({
             strokeWidth={1.75}
           />
           <input
+            ref={searchInputRef}
             type="search"
             aria-label="Filter tickets by order number, table, or dish"
             value={search}
@@ -388,8 +517,19 @@ export function KitchenBoardClient({
             return (
               <article
                 key={ticket.id}
+                ref={(el) => {
+                  if (el) ticketRefs.current.set(ticket.id, el);
+                  else ticketRefs.current.delete(ticket.id);
+                }}
+                tabIndex={0}
+                aria-label={`Order ${ticket.orderNumber}, table ${ticket.tableNumber}, ${ticket.status}`}
+                aria-current={selectedTicketId === ticket.id || undefined}
+                onFocus={() => setFocusedTicketId(ticket.id)}
+                onClick={() => setSelectedTicketId(ticket.id)}
                 className={cn(
                   'flex flex-col justify-between rounded-2xl border bg-[#19191b] p-5 transition-colors',
+                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#c2410c]',
+                  selectedTicketId === ticket.id && 'ring-2 ring-[#c2410c]/70',
                   isOverdue ? 'border-red-500/70 ring-1 ring-red-500/30' : 'border-white/10'
                 )}
               >

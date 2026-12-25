@@ -14,6 +14,7 @@ import {
   Spinner,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { MenuCsvPanel } from '@/components/admin/MenuCsvPanel';
 import { formatINR } from '@/lib/utils';
 
 interface CategoryRow {
@@ -252,6 +253,9 @@ export default function AdminMenuPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium text-[#171717]">Menu management</h1>
+          <Link href="/admin/menu/translations" className="inline-flex items-center rounded-lg border border-[#171717]/15 bg-white px-3 py-2 text-xs font-semibold hover:bg-[#fafafa]">
+            Edit translations
+          </Link>
           <p className="text-sm text-[#525252]">
             Configure dishes, prices, dietary labels, variants, add-ons, and live availability
           </p>
@@ -269,6 +273,8 @@ export default function AdminMenuPage() {
           </Button>
         </div>
       </div>
+
+      <MenuCsvPanel onImported={loadData} />
 
       {categories.length === 0 ? (
         <EmptyState

@@ -6,6 +6,7 @@ import { Download, FileText, Receipt, Smartphone, Split, Users } from 'lucide-re
 import type { CustomerContextPayload } from '@/components/customer/CustomerShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { useLocale } from '@/contexts/LocaleContext';
 import { formatDateTime, formatINR } from '@/lib/utils';
 
 interface SessionOrderRow {
@@ -64,6 +65,7 @@ function loadRazorpayScript(): Promise<boolean> {
 
 export default function CustomerBillsPage() {
   const { toast } = useToast();
+  const { t } = useLocale();
   const [loading, setLoading] = useState(true);
   const [ctx, setCtx] = useState<CustomerContextPayload | null>(null);
   const [orders, setOrders] = useState<SessionOrderRow[]>([]);
@@ -120,10 +122,10 @@ export default function CustomerBillsPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not request bill', kind: 'error' });
+        toast({ title: t('common.sendFailed'), kind: 'error' });
         return;
       }
-      toast({ title: 'Bill request sent to floor staff', kind: 'success' });
+      toast({ title: t('bills.billSent'), kind: 'success' });
     } finally {
       setRequesting(false);
     }
@@ -140,7 +142,7 @@ export default function CustomerBillsPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Online checkout unavailable', kind: 'error' });
+        toast({ title: t('bills.onlineUnavailable'), kind: 'error' });
         return;
       }
 
@@ -176,7 +178,7 @@ export default function CustomerBillsPage() {
             toast({ title: verifyJson.error || 'Signature verification failed', kind: 'error' });
             return;
           }
-          toast({ title: 'Payment verified & receipt updated', kind: 'success' });
+          toast({ title: t('bills.paymentVerified'), kind: 'success' });
           await loadData();
           if (splitOrder) {
             await openSplitModal(splitOrder);
@@ -262,17 +264,17 @@ export default function CustomerBillsPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast({ title: json.error || 'Could not create split', kind: 'error' });
+        toast({ title: t('bills.splitFailed'), kind: 'error' });
         return;
       }
-      toast({ title: 'Bill split created', kind: 'success' });
+      toast({ title: t('bills.splitCreated'), kind: 'success' });
       await openSplitModal(splitOrder);
     } finally {
       setSplitBusy(false);
     }
   };
 
-  if (loading) return <Spinner label="Loading table bill and receipts..." />;
+  if (loading) return <Spinner label={t('bills.loading')} />;
 
   const activeSessionOrders = ctx?.dining
     ? orders.filter(
@@ -291,18 +293,18 @@ export default function CustomerBillsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium tracking-tight text-[#1f1b16]">
-            Table bill &amp; receipts
+            {t('bills.title')}
           </h1>
           <p className="text-xs text-[#5e554a]">
             {ctx?.dining
-              ? `${ctx.dining.restaurant.name} · Table ${ctx.dining.table.tableNumber}`
-              : 'Consolidated billing, bill splitting, and PDF receipts'}
+              ? `${ctx.dining.restaurant.name} · ${t('common.table', { number: ctx.dining.table.tableNumber })}`
+              : t('bills.subtitle')}
           </p>
         </div>
         {ctx?.dining && balancePaise > 0 && (
           <Button onClick={handleRequestBill} loading={requesting}>
             <Receipt className="h-4 w-4" strokeWidth={1.75} />
-            Request bill from waiter
+            {t('bills.request')}
           </Button>
         )}
       </div>
@@ -311,19 +313,19 @@ export default function CustomerBillsPage() {
         <section className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <Card className="p-5">
-              <p className="text-xs text-[#737373]">Total billed</p>
+              <p className="text-xs text-[#737373]">{t('bills.totalBilled')}</p>
               <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#171717]">
                 {formatINR(totalPaise)}
               </p>
             </Card>
             <Card className="p-5">
-              <p className="text-xs text-[#737373]">Confirmed paid</p>
+              <p className="text-xs text-[#737373]">{t('bills.confirmedPaid')}</p>
               <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-emerald-700">
                 {formatINR(paidPaise)}
               </p>
             </Card>
             <Card className="p-5">
-              <p className="text-xs text-[#737373]">Remaining balance</p>
+              <p className="text-xs text-[#737373]">{t('bills.balance')}</p>
               <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#c2410c]">
                 {formatINR(balancePaise)}
               </p>
@@ -338,14 +340,14 @@ export default function CustomerBillsPage() {
                     href={`/customer/orders/${o.id}`}
                     className="text-sm font-semibold text-[#171717] hover:text-[#c2410c]"
                   >
-                    Order #{o.orderNumber} · {formatINR(o.totalAmountPaise)}
+                    {t('orders.orderNumber', { number: o.orderNumber })} · {formatINR(o.totalAmountPaise)}
                   </Link>
                   <p className="text-xs text-[#737373]">{formatDateTime(o.createdAt)}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={o.paymentStatus === 'SUCCESS' ? 'green' : 'amber'}>
-                    {o.paymentStatus === 'SUCCESS' ? 'Paid' : 'Payment pending'}
+                    {o.paymentStatus === 'SUCCESS' ? t('orders.paid') : t('bills.paymentPending')}
                   </Badge>
                   {o.paymentStatus !== 'SUCCESS' && (
                     <>
@@ -355,7 +357,7 @@ export default function CustomerBillsPage() {
                         onClick={() => void openSplitModal(o)}
                       >
                         <Split className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        Split bill
+                        {t('bills.split')}
                       </Button>
                       {ctx.dining?.restaurant.paymentConfig.allowOnline && (
                         <Button
@@ -365,7 +367,7 @@ export default function CustomerBillsPage() {
                           onClick={() => void handlePayOnline(o.id)}
                         >
                           <Smartphone className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          Pay UPI
+                          {t('bills.payUPI')}
                         </Button>
                       )}
                     </>
@@ -380,21 +382,21 @@ export default function CustomerBillsPage() {
       {/* Digital Receipts Archive */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-[#1f1b16]">Digital receipts</h2>
+          <h2 className="text-base font-semibold text-[#1f1b16]">{t('bills.digitalReceipts')}</h2>
           <input
             type="search"
-            aria-label="Search digital receipts"
+            aria-label={t('bills.search')}
             value={receiptSearch}
             onChange={(e) => setReceiptSearch(e.target.value)}
-            placeholder="Search receipt or order #..."
+            placeholder={t('bills.searchPlaceholder')}
             className="h-9 w-full sm:w-60 rounded-lg border border-[#171717]/15 bg-white px-3 text-xs"
           />
         </div>
 
         {receipts.length === 0 ? (
           <EmptyState
-            title="No receipts yet"
-            subtitle="Receipts are generated as soon as you place an order at a table."
+            title={t('bills.noReceipts')}
+            subtitle={t('bills.noReceiptsDescription')}
           />
         ) : (
           <div className="grid gap-3">
@@ -410,7 +412,7 @@ export default function CustomerBillsPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-[#525252]">
-                    {r.snapshotData.restaurant.name} · Order #{r.snapshotData.order.orderNumber} ·{' '}
+                    {r.snapshotData.restaurant.name} · {t('orders.orderNumber', { number: r.snapshotData.order.orderNumber })} ·{' '}
                     {formatDateTime(r.generatedAt)}
                   </p>
                 </div>
@@ -424,7 +426,7 @@ export default function CustomerBillsPage() {
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#171717]/15 bg-white px-2.5 text-xs font-medium"
                   >
                     <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    View
+                    {t('bills.view')}
                   </Link>
                   <a
                     href={`/api/receipts/${r.id}/pdf`}
@@ -444,7 +446,7 @@ export default function CustomerBillsPage() {
       <Modal
         isOpen={Boolean(splitOrder)}
         onClose={() => setSplitOrder(null)}
-        title={splitOrder ? `Split Order #${splitOrder.orderNumber}` : 'Split bill'}
+        title={splitOrder ? t('bills.splitOrder', { number: splitOrder.orderNumber }) : t('bills.split')}
         description={
           splitOrder
             ? `Order total ${formatINR(splitOrder.totalAmountPaise)} — tax and discounts allocated proportionally.`
@@ -472,7 +474,7 @@ export default function CustomerBillsPage() {
                         </p>
                       </div>
                       {p.paymentStatus === 'SUCCESS' ? (
-                        <Badge tone="green">Paid</Badge>
+                        <Badge tone="green">{t('orders.paid')}</Badge>
                       ) : ctx?.dining?.restaurant.paymentConfig.allowOnline ? (
                         <Button
                           size="sm"

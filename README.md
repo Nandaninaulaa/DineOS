@@ -4,7 +4,7 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
 
 ## Portals & Roles
 
-- **Owner & Manager Console (`/admin`)**: Real-time revenue ledger, menu & category catalog, table & permanent QR management, staff invitations & PIN management, ingredient inventory & recipes, payments & refunds, PDF receipts, customer feedback, persistent alerts, analytics, and GST/Razorpay settings (owner-only core settings).
+- **Owner & Manager Console (`/admin`)**: Real-time revenue ledger, menu & category catalog (with bulk CSV import/export: template download, row-level preview, created/updated/skipped/failed report), table & permanent QR management, staff invitations & PIN management, ingredient inventory & recipes, payments & refunds, PDF receipts, customer feedback, persistent alerts, analytics, and GST/Razorpay settings (owner-only core settings).
 - **Kitchen Display System (`/kitchen`)**: High-contrast dark display with live elapsed timers, overdue indicators, low-stock alerts banner, sound notifications, and strict `PLACED → ACCEPTED → PREPARING → READY` transitions with zero financial exposure.
 - **Waiter / Floor Staff Portal (`/staff`)**: Live table grid, prominent `CALL WAITER` / `BILL REQUEST` / `FOOD READY` / `PAYMENT ISSUE` alerts, `SERVED` confirmation, cash collection reconciliation, table transfer, and guarded session closure.
 - **Customer QR Dining App (`/r/[restaurantSlug]/table/[qrToken]` & `/customer/*`)**: Permanent table QR entry, shared group dining sessions, menu browsing with customizations, cart & checkout, live order tracking, Razorpay UPI, Equal/Item-Based/Custom bill splitting, downloadable PDF receipts, post-meal feedback, and multiplayer table mini-games.
@@ -24,7 +24,9 @@ DineOS is a unified, multi-tenant Restaurant Management SaaS platform built with
    1. `supabase/migrations/00002_restroos_production_schema_and_rls.sql` — provisions all 32 multi-tenant tables, enums, composite & partial unique indexes, strict Row Level Security policies, Realtime publications, and Storage buckets (`receipts`, `menu-images`).
    2. `supabase/migrations/00003_supabase_rpc_functions.sql` — provisions `SECURITY DEFINER` PostgreSQL RPC functions (locked strictly to `service_role`) for ACID multi-table transactions, atomic order numbering, inventory deduction/restoration, concurrency-safe table sessions, cash confirmation, bill splitting, and Razorpay webhook reconciliation.
    3. `supabase/migrations/00004_validate_split_participant_reconcile.sql` — updates `internal_reconcile_payment_success()` so a split participant can only be settled against the order and restaurant its parent bill split belongs to. Existing databases only need to run this file.
-   4. `supabase/migrations/00005_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`, which counts failed staff PIN attempts and applies the lockout atomically under a row lock, and replaces `rpc_complete_pin_login()` so a successful PIN login re-checks the lockout under the same row lock (returning a JSONB outcome instead of VOID) before resetting the counter or creating a session. Run it before deploying the matching application change; existing databases only need to run this file.
+   4. `supabase/migrations/00005_customer_localization.sql` — adds customer localization settings.
+   5. `supabase/migrations/00008_reservations_waitlist.sql` — adds the reservation and waitlist workflow.
+   6. `supabase/migrations/00012_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`, which counts failed staff PIN attempts and applies the lockout atomically under a row lock, and replaces `rpc_complete_pin_login()` so a successful PIN login re-checks the lockout under the same row lock (returning a JSONB outcome instead of VOID) before resetting the counter or creating a session. Run it before deploying the matching application change; existing databases only need to run this file.
 
 4. Seed development data (`Spice Bistro` demo restaurant, tables, menu, ingredients, recipe):
    - Either run `supabase/seed.sql` in the Supabase SQL Editor, or run:
@@ -59,6 +61,9 @@ For bugs and feature ideas, use the GitHub issue templates. For code changes, op
 - [Support](./SUPPORT.md)
 - [Deployment guide](./DEPLOYMENT.md)
 - [Architecture guide](./docs/ARCHITECTURE.md)
+- [Supplier and purchase-order guide](./docs/PROCUREMENT.md)
+- [Reservations and waitlist](./docs/RESERVATIONS.md)
+- [Staff scheduling](./docs/STAFF_SCHEDULING.md)
 
 ## Project status
 

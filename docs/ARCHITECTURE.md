@@ -124,7 +124,7 @@ README for the exact setup steps):
    splitting, Razorpay webhook reconciliation.
 3. `00004_validate_split_participant_reconcile.sql` — a follow-up hardening
    of the split-participant reconciliation RPC.
-4. `00005_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
+4. `00012_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
    which records failed staff PIN attempts and the lockout atomically, and
    makes successful PIN completion re-check the lockout under a row lock.
 
@@ -189,6 +189,10 @@ are issued from the admin console.
 
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.
+
+Customer order creation (`POST /api/customer/orders`) uses the same database-backed
+idempotency pattern via `order_idempotency_keys` and `rpc_place_customer_order`;
+see [Order Idempotency](./ORDER_IDEMPOTENCY.md) for key lifecycle, TTL, and concurrency guarantees.
 
 ## Realtime updates
 
