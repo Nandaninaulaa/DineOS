@@ -19,6 +19,7 @@ export type PaymentStatus =
   | 'FAILED'
   | 'REFUNDED'
   | 'PARTIALLY_REFUNDED';
+export type RefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
 export type DocumentType = 'ORDER_CONFIRMATION' | 'PAYMENT_RECEIPT' | 'GST_TAX_INVOICE';
 export type SplitType = 'EQUAL' | 'ITEM_BASED' | 'CUSTOM';
 export type BillSplitStatus = 'OPEN' | 'PARTIALLY_PAID' | 'SETTLED' | 'CANCELLED';
@@ -323,9 +324,24 @@ export interface DbOrderRow {
   payment_status: PaymentStatus;
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
+  idempotency_key?: string | null;
   pricing_snapshot?: Record<string, unknown>;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbOrderIdempotencyKeyRow {
+  id: string;
+  restaurant_id: string;
+  table_session_id: string;
+  actor_key: string;
+  idempotency_key: string;
+  payload_hash: string;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  order_id: string | null;
+  expires_at: string;
   created_at: string;
   updated_at: string;
 }
@@ -413,6 +429,22 @@ export interface DbPaymentRow {
   confirmed_at: string | null;
   failure_reason: string | null;
   refunded_amount_paise: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbPaymentRefundRow {
+  id: string;
+  restaurant_id: string;
+  payment_id: string;
+  request_key: string;
+  amount_paise: number;
+  reason: string;
+  status: RefundStatus;
+  provider_refund_id: string | null;
+  failure_reason: string | null;
+  actor_user_id: string | null;
+  actor_member_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -754,6 +786,7 @@ export interface OrderModel {
   paymentStatus: PaymentStatus;
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
+  idempotencyKey?: string | null;
   pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
@@ -844,6 +877,22 @@ export interface PaymentModel {
   confirmedAt: string | null;
   failureReason: string | null;
   refundedAmountPaise: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentRefundModel {
+  id: string;
+  restaurantId: string;
+  paymentId: string;
+  requestKey: string;
+  amountPaise: number;
+  reason: string;
+  status: RefundStatus;
+  providerRefundId: string | null;
+  failureReason: string | null;
+  actorUserId: string | null;
+  actorMemberId: string | null;
   createdAt: string;
   updatedAt: string;
 }

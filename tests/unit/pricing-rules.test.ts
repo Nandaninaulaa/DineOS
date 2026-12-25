@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { calculateConfigurableOrderPricing, type DiscountRule } from '@/services/orders/pricing-rules';
 
@@ -86,5 +87,24 @@ describe('calculateConfigurableOrderPricing', () => {
     const result = calculateConfigurableOrderPricing({ ...base, taxConfig: { ...base.taxConfig, discountRules: [rule({ enabled: false }), rule({ id: 'invalid', value: 150 })] } });
     expect(result.discountAmountPaise).toBe(0);
     expect(result.pricingSnapshot.discount).toBeNull();
+  });
+});
+
+
+describe('configurable pricing migration compatibility', () => {
+  it('forwards order idempotency arguments and preserves snapshots on replay', () => {
+    const migration = readFileSync(
+      'supabase/migrations/00016_configurable_pricing_rules.sql',
+      'utf8'
+    );
+    expect(migration).toContain('p_idempotency_key TEXT DEFAULT NULL');
+    expect(migration).toContain('p_payload_hash TEXT DEFAULT NULL');
+    expect(migration).toContain('p_ttl_seconds INT DEFAULT 86400');
+    expect(migration).toContain('p_idempotency_key,');
+    expect(migration).toContain('p_payload_hash,');
+    expect(migration).toContain('p_ttl_seconds');
+    expect(migration).toContain(
+      "IF COALESCE((v_result->>'idempotentReplay')::boolean, false) THEN"
+    );
   });
 });

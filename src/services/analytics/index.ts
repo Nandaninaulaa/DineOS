@@ -23,17 +23,18 @@ export async function getRestaurantAnalytics(
   const fromIso = range.from.toISOString();
   const toIso = range.to.toISOString();
 
+  const loadOrders = async () => {
+    const rows: DbOrderRow[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = unwrapList(await db.from('orders').select('*')
+        .eq('restaurant_id', restaurantId).gte('created_at', fromIso).lte('created_at', toIso)
+        .order('id').range(offset, offset + 999).returns<DbOrderRow[]>(), 'analyticsOrders');
+      rows.push(...page);
+      if (page.length < 1000) return rows;
+    }
+  };
   const [orderRowsRaw, paymentRowsRaw, inventoryRows, feedbackRows] = await Promise.all([
-    unwrapList(
-      await db
-        .from('orders')
-        .select('*')
-        .eq('restaurant_id', restaurantId)
-        .gte('created_at', fromIso)
-        .lte('created_at', toIso)
-        .returns<DbOrderRow[]>(),
-      'analyticsOrders'
-    ),
+    loadOrders(),
     unwrapList(
       await db
         .from('payments')
@@ -71,45 +72,32 @@ export async function getRestaurantAnalytics(
   ).length;
 
   const orderIds = orderRows.map((o) => o.id);
-  const itemRowsRaw =
-    orderIds.length > 0
-      ? unwrapList(
-          await db
-            .from('order_items')
-            .select('*')
-            .in('order_id', orderIds)
-            .returns<DbOrderItemRow[]>(),
-          'analyticsOrderItems'
-        )
-      : [];
-
+  const itemRowsRaw: DbOrderItemRow[] = [];
+  for (let i = 0; i < orderIds.length; i += 100) {
+    for (let offset = 0; ; offset += 1000) {
+      const page = unwrapList(await db.from('order_items').select('*')
+        .eq('restaurant_id', restaurantId).in('order_id', orderIds.slice(i, i + 100))
+        .order('id').range(offset, offset + 999).returns<DbOrderItemRow[]>(), 'analyticsOrderItems');
+      itemRowsRaw.push(...page);
+      if (page.length < 1000) break;
+    }
+  }
   const menuItemIds = Array.from(
     new Set(itemRowsRaw.map((i) => i.menu_item_id).filter((id): id is string => Boolean(id)))
   );
-  const menuRows =
-    menuItemIds.length > 0
-      ? unwrapList(
-          await db
-            .from('menu_items')
-            .select('id, category_id')
-            .in('id', menuItemIds)
-            .returns<Array<Pick<DbMenuItemRow, 'id' | 'category_id'>>>(),
-          'analyticsMenuItems'
-        )
-      : [];
-
+  const menuRows: Array<Pick<DbMenuItemRow, 'id' | 'category_id'>> = [];
+  for (let i = 0; i < menuItemIds.length; i += 100) {
+    menuRows.push(...unwrapList(await db.from('menu_items').select('id, category_id')
+      .eq('restaurant_id', restaurantId).in('id', menuItemIds.slice(i, i + 100))
+      .returns<Array<Pick<DbMenuItemRow, 'id' | 'category_id'>>>(), 'analyticsMenuItems'));
+  }
   const categoryIds = Array.from(new Set(menuRows.map((m) => m.category_id)));
-  const categoryRows =
-    categoryIds.length > 0
-      ? unwrapList(
-          await db
-            .from('menu_categories')
-            .select('id, name')
-            .in('id', categoryIds)
-            .returns<Array<Pick<DbMenuCategoryRow, 'id' | 'name'>>>(),
-          'analyticsCategories'
-        )
-      : [];
+  const categoryRows: Array<Pick<DbMenuCategoryRow, 'id' | 'name'>> = [];
+  for (let i = 0; i < categoryIds.length; i += 100) {
+    categoryRows.push(...unwrapList(await db.from('menu_categories').select('id, name')
+      .eq('restaurant_id', restaurantId).in('id', categoryIds.slice(i, i + 100))
+      .returns<Array<Pick<DbMenuCategoryRow, 'id' | 'name'>>>(), 'analyticsCategories'));
+  }
 
   const catNameById = new Map(categoryRows.map((c) => [c.id, c.name]));
   const catNameByMenuItemId = new Map(
@@ -130,6 +118,7 @@ export async function getRestaurantAnalytics(
 
   return aggregateRestaurantAnalytics({
     orders: orderRows,
+    range: { from: range.from, to: range.to },
     orderItems: itemRows,
     payments: paymentRows,
     lowStockCount,

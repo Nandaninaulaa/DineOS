@@ -59,11 +59,22 @@ Set the following in Vercel Project Settings → Environment Variables:
 - [ ] `/api/health` reports `database: true` and `supabase: true`.
 - [ ] Test owner registration (`/register`) with verified email, table QR scan (`/r/<slug>/table/<token>`), kitchen KDS transition (`/kitchen`), floor cash confirmation (`/staff`), and receipt PDF download (`/api/receipts/<id>/pdf`).
 
-## Pricing migration order
+## Coordinated Supabase migration order
 
-Apply migrations in ascending version order. Pricing uses
-`00011_configurable_pricing_rules.sql` after the migrations already on main
-through `00010_staff_shift_scheduling.sql`. The inventory wastage migration
-from PR #73 is version 00006 and must be applied before pricing if included
-in the deployment. Confirm the final migration list with maintainers before
-deploying any remaining pending PRs.
+The pending feature migrations have unique versions after the latest migration
+on `main` (`00014`). Apply them in ascending version order:
+
+| Version | PR | Migration |
+|---|---:|---|
+| `00015` | #89 | `00015_inventory_wastage_reporting.sql` |
+| `00016` | #92 | `00016_configurable_pricing_rules.sql` |
+| `00017` | #87 | `00017_scheduled_menu_availability.sql` |
+| `00018` | #88 | `00018_staff_attendance.sql` |
+| `00019` | #91 | `00019_staff_notification_preferences.sql` |
+| `00020` | #86 | `00020_menu_cost_target.sql` |
+
+These feature migrations modify independent parts of the schema. This order
+provides unique, increasing migration versions; it does not imply that one
+feature depends on another. Apply each migration once through the normal
+Supabase migration workflow. Do not rename or replay migrations already
+recorded as applied.
