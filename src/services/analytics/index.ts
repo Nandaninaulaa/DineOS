@@ -33,18 +33,20 @@ export async function getRestaurantAnalytics(
       if (page.length < 1000) return rows;
     }
   };
+  const loadPayments = async () => {
+    const rows: DbPaymentRow[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = unwrapList(await db.from('payments').select('*')
+        .eq('restaurant_id', restaurantId)
+        .or(`and(confirmed_at.gte.${fromIso},confirmed_at.lte.${toIso}),and(confirmed_at.is.null,created_at.gte.${fromIso},created_at.lte.${toIso})`)
+        .order('id').range(offset, offset + 999).returns<DbPaymentRow[]>(), 'analyticsPayments');
+      rows.push(...page);
+      if (page.length < 1000) return rows;
+    }
+  };
   const [orderRowsRaw, paymentRowsRaw, inventoryRows, feedbackRows] = await Promise.all([
     loadOrders(),
-    unwrapList(
-      await db
-        .from('payments')
-        .select('*')
-        .eq('restaurant_id', restaurantId)
-        .gte('created_at', fromIso)
-        .lte('created_at', toIso)
-        .returns<DbPaymentRow[]>(),
-      'analyticsPayments'
-    ),
+    loadPayments(),
     unwrapList(
       await db
         .from('inventory')
