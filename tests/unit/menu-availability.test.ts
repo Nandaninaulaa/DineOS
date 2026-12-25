@@ -8,7 +8,7 @@ const at = (iso: string) => new Date(iso);
 describe('scheduled availability database guard', () => {
   it('uses the actual trigger execution instant, not transaction start time', () => {
     const migration = readFileSync(
-      'supabase/migrations/00007_scheduled_menu_availability.sql',
+      'supabase/migrations/00017_scheduled_menu_availability.sql',
       'utf8'
     );
     expect(migration).toContain('p_at timestamptz DEFAULT clock_timestamp()');
