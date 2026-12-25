@@ -21,3 +21,7 @@ Database timestamps are `TIMESTAMPTZ` instants (UTC). The UI formats dates and t
 ## Access boundaries
 
 Staff API requests are scoped to the authenticated membership and restaurant. Staff can view and record their own attendance. Owners and managers can view and correct records for their active restaurant. Database read policies mirror those boundaries; writes are performed through the server-side API after role checks.
+
+## Atomic transitions and deployment
+
+Apply `supabase/migrations/00018_staff_attendance.sql` in coordinated migration order. Break-start, break-end and clock-out use `rpc_transition_staff_attendance`, locking the active attendance row before validation and updating it in the same transaction. Owners and managers may also record their own attendance. PostgreSQL concurrency tests must be run against a disposable staging database before merge.
