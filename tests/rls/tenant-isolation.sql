@@ -37,12 +37,17 @@ INSERT INTO public.menu_categories(id,restaurant_id,name,is_active) VALUES
 INSERT INTO public.menu_items(id,restaurant_id,category_id,name,price_paise,is_available) VALUES
  ('a0000000-0000-4000-8000-000000000005','a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000003','Published A',100,true),
  ('b0000000-0000-4000-8000-000000000006','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000004','Unpublished B',100,false);
+-- Separate orderable B fixture preserves the unpublished B menu visibility test.
+INSERT INTO public.menu_categories(id,restaurant_id,name,is_active) VALUES
+ ('b0000000-0000-4000-8000-000000000093','b0000000-0000-4000-8000-000000000002','Public B',true);
+INSERT INTO public.menu_items(id,restaurant_id,category_id,name,price_paise,is_available,is_archived,availability_windows) VALUES
+ ('b0000000-0000-4000-8000-000000000094','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000093','Orderable B',100,true,false,NULL);
 INSERT INTO public.orders(id,restaurant_id,table_id,order_number,subtotal_paise,total_amount_paise) VALUES
  ('a0000000-0000-4000-8000-000000000007','a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001',90001,100,100),
  ('b0000000-0000-4000-8000-000000000008','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000002',90001,100,100);
-INSERT INTO public.order_items(id,restaurant_id,order_id,item_name_snapshot,quantity,unit_price_snapshot_paise,total_price_paise) VALUES
- ('a0000000-0000-4000-8000-000000000009','a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000007','Item A',1,100,100),
- ('b0000000-0000-4000-8000-00000000000a','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000008','Item B',1,100,100);
+INSERT INTO public.order_items(id,restaurant_id,order_id,menu_item_id,item_name_snapshot,quantity,unit_price_snapshot_paise,total_price_paise) VALUES
+ ('a0000000-0000-4000-8000-000000000009','a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000007','a0000000-0000-4000-8000-000000000005','Item A',1,100,100),
+ ('b0000000-0000-4000-8000-00000000000a','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000008','b0000000-0000-4000-8000-000000000094','Item B',1,100,100);
 INSERT INTO public.payments(id,restaurant_id,order_id,amount_paise,method,idempotency_key) VALUES
  ('a0000000-0000-4000-8000-00000000000b','a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000007',100,'CASH','rls-fixture-pay-a'),
  ('b0000000-0000-4000-8000-00000000000c','b0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000008',100,'CASH','rls-fixture-pay-b');
@@ -99,18 +104,18 @@ SELECT pg_temp.assert_rows('Owner A cannot see B unpublished category',$$SELECT 
 SELECT pg_temp.assert_rows('Owner A own order join',$$SELECT oi.id FROM public.order_items oi JOIN public.orders o ON o.id=oi.order_id WHERE oi.id='a0000000-0000-4000-8000-000000000009'$$,1);
 SELECT pg_temp.assert_rows('Owner A cannot traverse B order join',$$SELECT oi.id FROM public.order_items oi JOIN public.orders o ON o.id=oi.order_id WHERE oi.id='b0000000-0000-4000-8000-00000000000a'$$,0);
 SELECT pg_temp.assert_rows('Owner A cannot traverse B inventory join',$$SELECT i.id FROM public.inventory i JOIN public.ingredients g ON i.ingredient_id=g.id WHERE i.id='b0000000-0000-4000-8000-000000000000'$$,0);
-SELECT pg_temp.assert_denied('Cross tenant order insert',$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('b0000000-0000-4000-8000-000000000002',90002,1,1)$$);
-SELECT pg_temp.assert_denied('Cross tenant order update',$$UPDATE public.orders SET special_instructions='unauthorized' WHERE id='b0000000-0000-4000-8000-000000000008'$$);
-SELECT pg_temp.assert_denied('Cross tenant order delete',$$DELETE FROM public.orders WHERE id='b0000000-0000-4000-8000-000000000008'$$);
-SELECT pg_temp.assert_denied('Own direct order insert requires privileged RPC',$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('a0000000-0000-4000-8000-000000000001',90002,1,1)$$);
-SELECT pg_temp.assert_denied('Own direct order update requires privileged RPC',$$UPDATE public.orders SET special_instructions='unauthorized' WHERE id='a0000000-0000-4000-8000-000000000007'$$);
-SELECT pg_temp.assert_denied('Own direct order delete requires privileged RPC',$$DELETE FROM public.orders WHERE id='a0000000-0000-4000-8000-000000000007'$$);
-SELECT pg_temp.assert_denied('Own ingredient insert',$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('a0000000-0000-4000-8000-000000000001','Unauthorized RLS ingredient','kg')$);
-SELECT pg_temp.assert_denied('Own ingredient update',$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='a0000000-0000-4000-8000-00000000000d'$);
-SELECT pg_temp.assert_denied('Own ingredient delete',$DELETE FROM public.ingredients WHERE id='a0000000-0000-4000-8000-00000000000d'$);
-SELECT pg_temp.assert_denied('Cross tenant ingredient insert',$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('b0000000-0000-4000-8000-000000000002','Unauthorized RLS ingredient','kg')$);
-SELECT pg_temp.assert_denied('Cross tenant ingredient update',$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='b0000000-0000-4000-8000-00000000000e'$);
-SELECT pg_temp.assert_denied('Cross tenant ingredient delete',$DELETE FROM public.ingredients WHERE id='b0000000-0000-4000-8000-00000000000e'$);
+SELECT pg_temp.assert_denied('Cross tenant order insert',$$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('b0000000-0000-4000-8000-000000000002',90002,1,1)$$$);
+SELECT pg_temp.assert_denied('Cross tenant order update',$$$UPDATE public.orders SET special_instructions='unauthorized' WHERE id='b0000000-0000-4000-8000-000000000008'$$$);
+SELECT pg_temp.assert_denied('Cross tenant order delete',$$$DELETE FROM public.orders WHERE id='b0000000-0000-4000-8000-000000000008'$$$);
+SELECT pg_temp.assert_denied('Own direct order insert requires privileged RPC',$$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('a0000000-0000-4000-8000-000000000001',90002,1,1)$$$);
+SELECT pg_temp.assert_denied('Own direct order update requires privileged RPC',$$$UPDATE public.orders SET special_instructions='unauthorized' WHERE id='a0000000-0000-4000-8000-000000000007'$$$);
+SELECT pg_temp.assert_denied('Own direct order delete requires privileged RPC',$$$DELETE FROM public.orders WHERE id='a0000000-0000-4000-8000-000000000007'$$$);
+SELECT pg_temp.assert_denied('Own ingredient insert',$$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('a0000000-0000-4000-8000-000000000001','Unauthorized RLS ingredient','kg')$$);
+SELECT pg_temp.assert_denied('Own ingredient update',$$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='a0000000-0000-4000-8000-00000000000d'$$);
+SELECT pg_temp.assert_denied('Own ingredient delete',$$DELETE FROM public.ingredients WHERE id='a0000000-0000-4000-8000-00000000000d'$$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient insert',$$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('b0000000-0000-4000-8000-000000000002','Unauthorized RLS ingredient','kg')$$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient update',$$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='b0000000-0000-4000-8000-00000000000e'$$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient delete',$$DELETE FROM public.ingredients WHERE id='b0000000-0000-4000-8000-00000000000e'$$);
 SELECT set_config('request.jwt.claim.sub','b2222222-2222-4222-8222-222222222222',true);
 SELECT pg_temp.assert_rows('Owner B sees own order',$$SELECT id FROM public.orders WHERE id='b0000000-0000-4000-8000-000000000008'$$,1);
 SELECT pg_temp.assert_rows('Owner B cannot read A order',$$SELECT id FROM public.orders WHERE id='a0000000-0000-4000-8000-000000000007'$$,0);
@@ -129,7 +134,7 @@ SELECT pg_temp.assert_rows('Anonymous denied order_items',$$SELECT id FROM publi
 SELECT pg_temp.assert_rows('Anonymous denied payments',$$SELECT id FROM public.payments WHERE id='a0000000-0000-4000-8000-00000000000b'$$,0);
 SELECT pg_temp.assert_rows('Anonymous denied inventory',$$SELECT id FROM public.inventory WHERE id='a0000000-0000-4000-8000-00000000000f'$$,0);
 SELECT pg_temp.assert_rows('Anonymous denied restaurants',$$SELECT id FROM public.restaurants WHERE id='a0000000-0000-4000-8000-000000000001'$$,0);
-SELECT pg_temp.assert_denied('Anonymous order insert',$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('a0000000-0000-4000-8000-000000000001',90003,1,1)$$);
+SELECT pg_temp.assert_denied('Anonymous order insert',$$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('a0000000-0000-4000-8000-000000000001',90003,1,1)$$$);
 RESET ROLE;
 DO $verify$
 BEGIN
