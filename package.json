@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "docs:api": "tsx scripts/build-api-reference.ts",
+    "docs:api:check": "tsx scripts/build-api-reference.ts --check"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.12",

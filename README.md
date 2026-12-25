@@ -62,6 +62,7 @@ For bugs and feature ideas, use the GitHub issue templates. For code changes, op
 - [Support](./SUPPORT.md)
 - [Deployment guide](./DEPLOYMENT.md)
 - [Architecture guide](./docs/ARCHITECTURE.md)
+- [API reference](./docs/API.md)
 - [Supplier and purchase-order guide](./docs/PROCUREMENT.md)
 - [Reservations and waitlist](./docs/RESERVATIONS.md)
 - [Staff scheduling](./docs/STAFF_SCHEDULING.md)
