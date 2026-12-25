@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { ActiveMembershipContext } from '@/lib/auth/session';
-import { canAccessAttendance, canClockOut, canReviewAttendance, updateBreakIntervals, validateCorrectionTimes } from './logic';
+import { canAccessAttendance, canReviewAttendance, validateCorrectionTimes } from './logic';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import type { DbRestaurantRow, DbRestaurantMemberRow } from '@/types/database';
@@ -125,44 +125,12 @@ export async function recordAttendanceEvent(
     return mapAttendance(row);
   }
 
-  const active = unwrapMaybe(await db.from('staff_attendance').select('*')
-    .eq('restaurant_id', actor.restaurantId)
-    .eq('member_id', actor.memberId)
-    .is('clock_out_at', null)
-    .maybeSingle<AttendanceRow>(), 'findActiveAttendance');
-  if (!active) throw new DomainError('You do not have an active clock-in.', 409);
-
-  if (action === 'clock-out') {
-    if (!canClockOut(active.breaks)) {
-      throw new DomainError('End your active break before clocking out.', 409);
-    }
-    const row = unwrapMaybe(await db.from('staff_attendance').update({
-      clock_out_at: now,
-      updated_at: now,
-    }).eq('id', active.id).eq('restaurant_id', actor.restaurantId)
-      .is('clock_out_at', null).select('*').maybeSingle<AttendanceRow>(),
-    'staffAttendanceClockOut');
-    if (!row) throw new DomainError('This attendance session was already closed.', 409);
-    return mapAttendance(row);
-  }
-
-  let breaks: BreakInterval[];
-  try {
-    breaks = updateBreakIntervals(
-      Array.isArray(active.breaks) ? active.breaks : [],
-      action as 'break-start' | 'break-end',
-      now
-    );
-  } catch (error) {
-    throw new DomainError(error instanceof Error ? error.message : 'Invalid break transition.', 409);
-  }
-
-  const row = unwrapData(await db.from('staff_attendance').update({
-    breaks,
-    updated_at: now,
-  }).eq('id', active.id).eq('restaurant_id', actor.restaurantId)
-    .is('clock_out_at', null).select('*').single<AttendanceRow>(),
-  'staffAttendanceBreak');
+  const row = unwrapData<AttendanceRow>(await db.rpc('rpc_transition_staff_attendance', {
+    p_restaurant_id: actor.restaurantId,
+    p_member_id: actor.memberId,
+    p_user_id: actor.userId,
+    p_action: action,
+  }), 'rpc_transition_staff_attendance');
   return mapAttendance(row);
 }
 
