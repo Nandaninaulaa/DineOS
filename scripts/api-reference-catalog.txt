@@ -1,0 +1,88 @@
+GET customer/context|Get current dining context|—|user, dining, openRequests|Dining session / customer context
+GET customer/feedback|Load feedback workspace|—|feedback workspace|Customer or dining context
+POST customer/feedback|Submit or update order feedback|submitFeedback|{feedback}|Customer or dining context
+GET customer/games|List table games|—|games workspace|Active dining session
+POST customer/games|Start a game|createGame|{game} (201)|Active dining session
+GET customer/games/[gameId]|Get game detail|gameId|game detail|Active dining session
+POST customer/games/[gameId]/move|Submit a game move|game-specific move; see game service|{game}|Active dining session
+POST customer/games/[gameId]/respond|Respond to an invitation|respondGame|{game}|Active dining session
+GET customer/menu|Browse menu|slug optional for public browsing|restaurant, categories, items, canOrder|Public or dining context
+GET customer/orders|List customer orders|—|orders, activeSessionId|Customer or dining context
+POST customer/orders|Place a table order|placeOrder|{order} (201)|Active dining session
+GET customer/orders/[orderId]|Get order detail|orderId|{order}|Customer or dining context
+POST customer/orders/[orderId]/cancel|Cancel an eligible order|orderId|{order}|Customer or dining context
+GET customer/profile|Read customer profile|—|{profile}|Customer account
+PATCH customer/profile|Update customer profile|customerProfileUpdate|{profile}|Customer account
+GET customer/requests|List table requests|—|{requests}|Dining context
+POST customer/requests|Request table assistance or bill|customerRequest|alert result (201 or deduplicated 200)|Active dining session
+POST r/[restaurantSlug]/table/[qrToken]/join|Join a table session|restaurantSlug, qrToken; optional join body|joined session response|Table QR entry
+GET kitchen/orders|List kitchen tickets|view=active or history; status, search optional|tickets, stockAlerts, overdueThresholdMinutes|auto
+PATCH orders/[orderId]/status|Advance or cancel an order|updateOrderStatus|{order}|auto
+GET staff/floor|Load floor overview|—|tables, orders, alerts|auto
+GET staff/alerts|List floor alerts|includeResolved=true optional|{alerts}|auto
+PATCH staff/alerts/[alertId]|Acknowledge or resolve alert|alertAction|{alert}|auto
+POST staff/orders/[orderId]/confirm-cash|Confirm cash collection|confirmCashPayment optional|payment confirmation result|auto
+POST table-sessions/[sessionId]/transfer|Transfer a table session|{toTableId: UUID}|{session}|auto
+POST table-sessions/[sessionId]/close|Close a table session|sessionId|{session}|auto
+GET staff|List staff and invitations|—|staff workspace|auto
+POST staff|Invite staff|staffInvite|invitation result (201)|auto
+PATCH staff/[memberId]|Update staff member|staffUpdate|{member}|auto
+POST staff/[memberId]/pin|Set staff terminal PIN|setStaffPin|{ok}|auto
+GET staff/bookings|List floor bookings|date, status optional|timezone, date, bookings|auto
+POST staff/bookings|Create floor booking or waitlist entry|booking request|{booking} (201)|auto
+PATCH staff/bookings/[bookingId]|Edit floor booking|booking request|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
+POST staff/bookings/[bookingId]|Confirm, cancel, seat, or mark no-show|bookingAction|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
+DELETE staff/invitations/[invitationId]|Revoke invitation|invitationId|{ok}|auto
+GET admin/analytics|Get analytics report|range=today,7d,30d,90d,custom; from,to for custom|range, analytics|auto
+GET admin/audit-logs|View owner staff audit logs|from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional|logs, total, page, pageSize, filterOptions|auto
+GET admin/categories|List menu categories|—|{categories}|auto
+POST admin/categories|Create category|menuCategory|{category} (201)|auto
+PATCH admin/categories/[categoryId]|Update category|partial menuCategory|{category}|auto
+DELETE admin/categories/[categoryId]|Remove category|categoryId|{category}|auto
+POST admin/categories/reorder|Reorder categories|reorderCategories|{ok}|auto
+GET admin/menu|List menu and categories|—|menu workspace|auto
+POST admin/menu|Create menu item|menuItem|{item} (201)|auto
+PATCH admin/menu/[itemId]|Update menu item|partial menuItem|{item}|auto
+DELETE admin/menu/[itemId]|Remove menu item|itemId|{item}|auto
+PATCH admin/menu/translations|Update menu translations|menuTranslationUpdate|{ok,id}|auto
+POST admin/menu/upload|Upload menu image|multipart file (up to 5 MB)|{url}|auto
+GET admin/menu/csv|Download menu CSV|download=template or export|CSV attachment|auto
+POST admin/menu/csv|Preview or apply CSV import|{csv: string, mode: preview or apply}|{preview} or {report}|auto
+GET admin/orders|List paginated orders|status, paymentStatus, search, from, to, page, pageSize (10–100)|orders, total, page, pageSize|auto
+GET admin/payment-reconciliation|Get payment reconciliation report|from, to, method, status optional|from, to, timeZone, rows, groups|auto
+GET admin/payments|List payment records|status, method optional|{payments}|auto
+POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment, refund}|auto
+GET admin/procurement|List procurement workspace|search optional|procurement workspace|auto
+POST admin/procurement/orders|Create purchase order|{supplierId, expectedDate, notes, lines}|{order} (201)|auto
+PATCH admin/procurement/orders/[id]|Edit draft purchase order|{supplierId, expectedDate, notes, lines}|{order}|Staff: OWNER, MANAGER · INVENTORY_MANAGE
+POST admin/procurement/orders/[id]|Submit, receive, or cancel purchase order|order action payload|{order}|Staff: OWNER, MANAGER · INVENTORY_MANAGE
+POST admin/procurement/suppliers|Create supplier|supplier details|{supplier} (201)|auto
+PATCH admin/procurement/suppliers/[id]|Update supplier|supplier details|{supplier}|auto
+GET admin/schedule|List staff schedule|date optional; view=day or week|schedule workspace|auto
+POST admin/schedule|Create or update staff schedule|schedule action payload|{result}|auto
+GET admin/feedback|List feedback analytics|from, to, complaintsOnly=true optional|feedback workspace|auto
+GET admin/inventory|List inventory workspace|—|inventory workspace|auto
+POST admin/inventory|Create ingredient|createIngredient|{ingredient} (201)|auto
+POST admin/inventory/[ingredientId]/adjust|Record stock movement|adjustStock|movement result|auto
+GET admin/inventory/export|Download inventory CSV|type=stock or movements; from,to optional|CSV attachment|auto
+POST admin/recipes|Create or update recipe|upsertRecipe|{recipe}|auto
+GET tables|List restaurant tables|—|tables, restaurantSlug|auto
+POST tables|Create table|createTable|{table} (201)|auto
+PATCH tables/[tableId]|Update table|updateTable|{table}|auto
+POST tables/[tableId]/regenerate-qr|Regenerate table QR|tableId|{table}|auto
+GET tables/[tableId]/qr|Download table QR|format=svg or png (default png)|SVG or PNG file|auto
+GET tables/qr-bundle|Download QR bundle|format=pdf or zip|PDF or ZIP file|auto
+GET restaurants/settings|Read restaurant settings|—|{restaurant}|auto
+PATCH restaurants/settings|Update restaurant settings|restaurantSettings|{restaurant}|auto
+GET notifications|List current user notifications|—|{notifications}|Staff context; empty list without actor
+PATCH notifications|Mark notification(s) read|{notificationId?: string}; omit to mark all|{ok}|Staff context
+GET orders/[orderId]/split|Read bill split|orderId|order, billSplit, participants, items|Order context
+POST orders/[orderId]/split|Create bill split|createBillSplit|order, billSplit, participants, items (201)|Order context
+GET receipts|List receipts|scope=admin or customer; search, from, to optional|{receipts}|Customer context or receipt-view permission
+GET receipts/[receiptId]|Read receipt detail|receiptId|receipt detail|Receipt context
+GET receipts/[receiptId]/pdf|Download receipt PDF|receiptId|PDF file|Receipt context
+POST split-participants/[participantId]/confirm-cash|Confirm split cash payment|participantId|confirmation result|auto
+POST payments/razorpay/create-order|Create checkout order|createRazorpayOrder|provider order result|Order context
+POST payments/razorpay/verify|Verify checkout result|verifyRazorpayPayment|payment result|Order context
+POST payments/razorpay/webhook|Receive provider event|provider event JSON; see payment section|{ok,...result}|Provider event verification
+

@@ -46,6 +46,7 @@ interface MovementRow {
   ingredientName: string;
   unit: string;
   movementType: string;
+  wastageReason: string | null;
   quantityDelta: string;
   balanceAfter: string;
   notes: string | null;
@@ -79,6 +80,9 @@ export default function AdminInventoryPage() {
   const [adjustDelta, setAdjustDelta] = useState('5');
   const [adjustThreshold, setAdjustThreshold] = useState('');
   const [adjustNotes, setAdjustNotes] = useState('');
+  const [adjustWastageReason, setAdjustWastageReason] = useState<
+    'SPOILAGE' | 'EXPIRY' | 'DAMAGE' | 'PREPARATION_ERROR' | 'OTHER'
+  >('SPOILAGE');
 
   // Recipe modal
   const [recipeOpen, setRecipeOpen] = useState(false);
@@ -165,6 +169,7 @@ export default function AdminInventoryPage() {
           quantityDelta: Number(adjustDelta),
           lowStockThreshold: adjustThreshold ? Number(adjustThreshold) : undefined,
           notes: adjustNotes,
+          wastageReason: adjustType === 'WASTAGE' ? adjustWastageReason : undefined,
         }),
       });
       const json = await res.json();
@@ -278,6 +283,12 @@ export default function AdminInventoryPage() {
         </div>
 
         <div className="flex gap-2">
+          <a
+            href="/admin/inventory/wastage"
+            className="inline-flex h-9 items-center rounded-lg border border-[#171717]/15 px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5]"
+          >
+            Wastage report
+          </a>
           <Button
             variant="outline"
             onClick={() => void handleExport('stock')}
@@ -479,6 +490,11 @@ export default function AdminInventoryPage() {
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone="neutral">{m.movementType.replace(/_/g, ' ')}</Badge>
+                        {m.wastageReason && (
+                          <p className="mt-1 text-[10px] text-[#737373]">
+                            {m.wastageReason.replace(/_/g, ' ')}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 font-mono tabular-nums">
                         {Number(m.quantityDelta) > 0 ? `+${m.quantityDelta}` : m.quantityDelta}{' '}
@@ -579,6 +595,23 @@ export default function AdminInventoryPage() {
             <option value="WASTAGE">Wastage (-)</option>
             <option value="ADJUSTMENT">Manual adjustment (+/-)</option>
           </Select>
+          {adjustType === 'WASTAGE' && (
+            <Select
+              label="Wastage reason"
+              value={adjustWastageReason}
+              onChange={(e) =>
+                setAdjustWastageReason(
+                  e.target.value as typeof adjustWastageReason
+                )
+              }
+            >
+              <option value="SPOILAGE">Spoilage</option>
+              <option value="EXPIRY">Expired stock</option>
+              <option value="DAMAGE">Damage</option>
+              <option value="PREPARATION_ERROR">Preparation error</option>
+              <option value="OTHER">Other</option>
+            </Select>
+          )}
           <Input
             label={`Quantity (${adjustTarget?.unit || ''})`}
             type="number"

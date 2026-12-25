@@ -3,6 +3,7 @@ import { requireRestaurantAccess } from '@/lib/auth/session';
 import { jsonError } from '@/lib/http/responses';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
 import { listKitchenOrders } from '@/services/orders';
+import { getBoardNotificationPreferences, listWorkflowNotificationEvents } from '@/services/notifications/preferences-data';
 
 export async function GET(request: Request) {
   try {
@@ -15,8 +16,8 @@ export async function GET(request: Request) {
     const status = url.searchParams.get('status') || undefined;
     const search = url.searchParams.get('search') || undefined;
 
-    const data = await listKitchenOrders(actor.restaurantId, view, { status, search });
-    return NextResponse.json(data);
+    const [data, settings, notificationEvents] = await Promise.all([listKitchenOrders(actor.restaurantId, view, { status, search }), getBoardNotificationPreferences(actor, 'KITCHEN'), listWorkflowNotificationEvents(actor.restaurantId, 'KITCHEN').catch(() => [])]);
+    return NextResponse.json({ ...data, notificationPreferences: settings, notificationEvents });
   } catch (err) {
     return jsonError(err);
   }

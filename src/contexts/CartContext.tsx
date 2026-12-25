@@ -15,6 +15,7 @@ export interface CartCustomization {
 export interface CartMenuItem {
   translations?: MenuTranslations;
   id: string;
+  categoryId?: string;
   name: string;
   pricePaise: number;
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';

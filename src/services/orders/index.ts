@@ -25,7 +25,6 @@ import { createOrTouchAlert, listFloorAlerts, listKitchenStockAlerts } from '@/s
 import {
   buildAlertDedupeKey,
   buildOrderActorKey,
-  calculateOrderPricing,
   canTransitionOrderStatus,
   isOrderIdempotencyExpired,
   KITCHEN_ACTIVE_STATUSES,
@@ -39,7 +38,9 @@ import {
   type PaymentStatus,
 } from '@/services/orders/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
+import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 import { estimateOrderPreparation } from '@/services/orders/preparation-estimate';
+import { getMenuAvailability } from '@/services/menu/availability';
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
@@ -227,6 +228,15 @@ export async function placeCustomerOrder(
     if (!found.isAvailable) {
       throw new DomainError(`"${found.name}" is currently out of stock.`, 409);
     }
+    const availability = getMenuAvailability({
+      isArchived: found.isArchived,
+      isAvailable: found.isAvailable,
+      schedule: found.availabilityWindows,
+      timeZone: restaurant.timezone,
+    });
+    if (!availability.available) {
+      throw new DomainError(`"${found.name}" is outside its scheduled serving hours.`, 409);
+    }
   }
 
   const custByItem = new Map<string, ReturnType<typeof mapCustomization>[]>();
@@ -263,6 +273,7 @@ export async function placeCustomerOrder(
 
     return {
       menuItemId: dish.id,
+      categoryId: dish.categoryId,
       itemNameSnapshot: dish.name,
       quantity: reqItem.quantity,
       basePricePaise: dish.pricePaise,
@@ -273,7 +284,11 @@ export async function placeCustomerOrder(
     };
   });
 
-  const pricing = calculateOrderPricing(preparedLines, restaurant.taxConfig, 0);
+  const pricing = calculateConfigurableOrderPricing({
+    lines: preparedLines,
+    taxConfig: restaurant.taxConfig,
+    customerId: dining.customerId,
+  });
   const initialStatus: OrderStatus = restaurant.orderingPreferences.autoAcceptOrders
     ? 'ACCEPTED'
     : 'PLACED';
@@ -289,7 +304,7 @@ export async function placeCustomerOrder(
     }>;
     idempotentReplay?: boolean;
   }>(
-    await db.rpc('rpc_place_customer_order', {
+    await db.rpc('rpc_place_customer_order_with_pricing_snapshot', {
       p_restaurant_id: restaurant.id,
       p_table_id: table.id,
       p_table_session_id: sessionRow.id,
@@ -312,6 +327,7 @@ export async function placeCustomerOrder(
         specialInstructions: line.specialInstructions,
         totalPricePaise: line.totalPricePaise,
       })),
+      p_pricing_snapshot: pricing.pricingSnapshot,
       p_idempotency_key: idempotencyKey,
       p_payload_hash: payloadHash,
       p_ttl_seconds: ORDER_IDEMPOTENCY_TTL_SECONDS,

@@ -1,4 +1,5 @@
 import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+import type { AvailabilityWindow, MenuAvailabilityReason } from '@/services/menu/availability';
 
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
@@ -19,6 +20,7 @@ export type PaymentStatus =
   | 'FAILED'
   | 'REFUNDED'
   | 'PARTIALLY_REFUNDED';
+export type RefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
 export type DocumentType = 'ORDER_CONFIRMATION' | 'PAYMENT_RECEIPT' | 'GST_TAX_INVOICE';
 export type SplitType = 'EQUAL' | 'ITEM_BASED' | 'CUSTOM';
 export type BillSplitStatus = 'OPEN' | 'PARTIALLY_PAID' | 'SETTLED' | 'CANCELLED';
@@ -64,6 +66,8 @@ export interface TaxConfig {
   cgstPercent?: number;
   sgstPercent?: number;
   pricesIncludeTax?: boolean;
+  serviceChargeApplyAfterDiscount?: boolean;
+  discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; startsAt?: string | null; endsAt?: string | null; minimumSubtotalPaise?: number; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
 }
 
 export interface PaymentConfig {
@@ -220,6 +224,19 @@ export interface DbStaffInvitationRow {
   updated_at: string;
 }
 
+export interface DbStaffAuditLogRow {
+  id: string;
+  restaurant_id: string | null;
+  actor_user_id: string | null;
+  actor_member_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
 export interface DbRestaurantTableRow {
   id: string;
   restaurant_id: string;
@@ -279,6 +296,7 @@ export interface DbMenuItemRow {
   image_url: string | null;
   dietary_type: DietaryType;
   prep_time_minutes: number;
+  availability_windows?: AvailabilityWindow[] | null;
   is_available: boolean;
   is_popular: boolean;
   is_recommended: boolean;
@@ -322,6 +340,7 @@ export interface DbOrderRow {
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
   idempotency_key?: string | null;
+  pricing_snapshot?: Record<string, unknown>;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
   created_at: string;
@@ -429,6 +448,22 @@ export interface DbPaymentRow {
   updated_at: string;
 }
 
+export interface DbPaymentRefundRow {
+  id: string;
+  restaurant_id: string;
+  payment_id: string;
+  request_key: string;
+  amount_paise: number;
+  reason: string;
+  status: RefundStatus;
+  provider_refund_id: string | null;
+  failure_reason: string | null;
+  actor_user_id: string | null;
+  actor_member_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DbReceiptRow {
   id: string;
   restaurant_id: string;
@@ -493,6 +528,9 @@ export interface DbStockMovementRow {
   notes: string | null;
   performed_by: string | null;
   created_at: string;
+  wastage_reason?: string | null;
+  unit_snapshot?: string | null;
+  cost_per_unit_paise_snapshot?: number | null;
 }
 
 export interface DbFeedbackRow {
@@ -724,6 +762,8 @@ export interface MenuItemModel {
   imageUrl: string | null;
   dietaryType: DietaryType;
   prepTimeMinutes: number;
+  availabilityWindows?: AvailabilityWindow[] | null;
+  availabilityReason?: MenuAvailabilityReason;
   isAvailable: boolean;
   isPopular: boolean;
   isRecommended: boolean;
@@ -767,6 +807,7 @@ export interface OrderModel {
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
   idempotencyKey?: string | null;
+  pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;
@@ -856,6 +897,22 @@ export interface PaymentModel {
   confirmedAt: string | null;
   failureReason: string | null;
   refundedAmountPaise: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentRefundModel {
+  id: string;
+  restaurantId: string;
+  paymentId: string;
+  requestKey: string;
+  amountPaise: number;
+  reason: string;
+  status: RefundStatus;
+  providerRefundId: string | null;
+  failureReason: string | null;
+  actorUserId: string | null;
+  actorMemberId: string | null;
   createdAt: string;
   updatedAt: string;
 }

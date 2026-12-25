@@ -4,6 +4,8 @@ Thank you for considering a contribution to DineOS! Contributions of all sizes a
 
 ## Before you start
 
+See the [API reference](./docs/API.md) for endpoint contracts and its maintenance process.
+
 1. Read the [README](./README.md) to understand the product and its portals, and the [Architecture guide](./docs/ARCHITECTURE.md) for how portals, API routes, services, and the database fit together.
 2. Search [existing issues](https://github.com/bhav-17/DineOS/issues) and pull requests before opening a new one.
 3. For a substantial change, open or comment on an issue first so the approach can be discussed before you spend time implementing it.

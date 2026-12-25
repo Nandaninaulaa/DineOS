@@ -20,7 +20,7 @@ waiter serves.
 
 | Portal | Routes | Who | What it does |
 |---|---|---|---|
-| Owner & Manager Console | `src/app/admin/` (`/admin`) | `OWNER`, `MANAGER` | Revenue ledger, menu/categories, tables & permanent QR codes, staff invitations and PINs, inventory & recipes, payments & refunds, receipts, feedback, alerts, analytics, GST/Razorpay settings (core settings are owner-only) |
+| Owner & Manager Console | `src/app/admin/` (`/admin`) | `OWNER`, `MANAGER` | Revenue ledger, menu/categories, tables & permanent QR codes, staff invitations and PINs, inventory & recipes, payments & refunds, receipts, feedback, alerts, analytics, GST/Razorpay settings (core settings and audit logs are owner-only) |
 | Kitchen Display System | `src/app/kitchen/` (`/kitchen`) | `KITCHEN` | High-contrast ticket board with elapsed timers, overdue and low-stock indicators, sound alerts. Advances orders `PLACED → ACCEPTED → PREPARING → READY`. No financial data is exposed here |
 | Waiter / Floor Staff | `src/app/staff/` (`/staff`) | `WAITER` | Live table grid, `CALL WAITER` / `BILL REQUEST` / `FOOD READY` / `PAYMENT ISSUE` alerts, `SERVED` confirmation, cash collection, table transfer, guarded session closure |
 | Customer QR Dining | `src/app/r/[restaurantSlug]/table/[qrToken]/`, `src/app/customer/` (`/customer/*`) | `CUSTOMER` and guests | Permanent table-QR entry into a shared group dining session, menu browsing with customizations, cart & checkout, live order tracking, Razorpay UPI payment, equal/item/custom bill splitting, PDF receipts, feedback, table mini-games |
@@ -60,10 +60,13 @@ already in a service; call it from both.
 
 ## API routes
 
+See the [API reference](./API.md) for methods, inputs, responses and access requirements.
+
 Routes are grouped by caller, mirroring the portals:
 
 - `src/app/api/admin/**` — owner/manager operations (menu, categories,
-  inventory, recipes, orders, payments/refunds, analytics, feedback).
+  inventory, recipes, orders, payments/refunds, analytics, feedback), plus
+  owner-only audit log reads at `GET /api/admin/audit-logs`.
 - `src/app/api/kitchen/**`, `src/app/api/staff/**` — kitchen ticket updates;
   floor view, alerts, cash confirmation, staff and PIN management.
 - `src/app/api/customer/**` — menu, orders, requests (call waiter etc.),
@@ -86,9 +89,14 @@ hand-rolling checks in a handler.
 
 `src/services/` is split by domain, one folder per concern:
 
-`alerts`, `analytics`, `auth`, `feedback`, `games`, `inventory`, `menu`,
+`alerts`, `analytics`, `audit`, `auth`, `feedback`, `games`, `inventory`, `menu`,
 `notifications`, `orders`, `payments`, `receipts`, `restaurants`, `staff`,
 `tables`.
+
+The `audit` domain is the owner-facing read model over `staff_audit_logs`: it
+scopes every query to the active restaurant, filters/paginates server-side and
+reduces metadata to an explicit operational allowlist (never IP addresses,
+secrets or contact details).
 
 Each domain exposes its API from `index.ts`. Where a domain has rules that can
 be tested without a database (sorting, splitting, CSV shaping, state
@@ -124,6 +132,11 @@ README for the exact setup steps):
    splitting, Razorpay webhook reconciliation.
 3. `00004_validate_split_participant_reconcile.sql` — a follow-up hardening
    of the split-participant reconciliation RPC.
+4. `00006_razorpay_refund_confirmation.sql` — the `payment_refunds` table and
+   the RPCs that reserve, record and reconcile refunds.
+5. `00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
+   which records failed staff PIN attempts and the lockout atomically, and
+   makes successful PIN completion re-check the lockout under a row lock.
 
 `supabase/seed.sql` (or `npm run db:seed`) loads the demo restaurant.
 
@@ -184,6 +197,23 @@ Cash is a first-class path too: waiters confirm cash collection
 `src/app/api/split-participants/[participantId]/confirm-cash`), and refunds
 are issued from the admin console.
 
+Refunds of Razorpay payments are reserved in `payment_refunds`, sent to
+Razorpay with the refund id as the idempotency key, and count as refunded only
+once Razorpay reports them processed. Unknown outcomes (timeouts, 5xx) stay
+pending. The admin retry looks the refund up and, if Razorpay does not list it,
+resends the identical request with the same key. The key does not cover refunds
+made in the Razorpay dashboard, so do not refund there while one is pending. A
+refund is marked failed only when Razorpay rejects it or reports it failed. The
+`refund.created`, `refund.processed` and `refund.failed` webhooks, which the
+Razorpay webhook must subscribe to, resolve pending refunds too.
+
+A refund event that cannot be applied yet, because its payment is not recorded
+as captured or the amount exceeds the remaining balance, stays `PENDING` in
+`payment_webhook_events` instead of being consumed. Capturing the payment
+replays its pending events in the same transaction, and delivering the same
+event again retries it. An event over the balance of an already captured payment
+stays `PENDING` for manual review.
+
 Never mark a payment settled from client-reported success alone; settlement
 flows through signature verification plus webhook reconciliation.
 
@@ -208,6 +238,8 @@ Tests use Vitest (`vitest.config.ts`) and live under `tests/`:
   analytics CSV export, Supabase mappers, origin handling.
 - `tests/integration/` — API route behaviour with mocked Supabase
   (`tests/mocks/`).
+- `tests/sql/` — the real migrations and refund RPCs on in-process PGlite, plus
+  a locking suite that needs a real PostgreSQL server.
 - `tests/phase*/` — broader scenario suites grouped by delivery phase.
 
 Run them with:
@@ -217,6 +249,17 @@ npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
 npm run lint        # eslint
 npm run build       # production build
+```
+
+PGlite has a single connection, so blocking between transactions is tested
+separately. That suite is skipped unless `TEST_DATABASE_URL` points at a
+disposable PostgreSQL server. It creates and drops its own database, but leaves
+the `anon`, `authenticated` and `service_role` roles on the server. For example:
+
+```bash
+docker run --rm -d --name dineos-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54329/postgres npx vitest run tests/sql
+docker stop dineos-test-pg
 ```
 
 Pull requests are checked for lint, types, tests and build. New business
