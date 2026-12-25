@@ -105,6 +105,12 @@ SELECT pg_temp.assert_denied('Cross tenant order delete',$$DELETE FROM public.or
 SELECT pg_temp.assert_denied('Own direct order insert requires privileged RPC',$$INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES ('a0000000-0000-4000-8000-000000000001',90002,1,1)$$);
 SELECT pg_temp.assert_denied('Own direct order update requires privileged RPC',$$UPDATE public.orders SET special_instructions='unauthorized' WHERE id='a0000000-0000-4000-8000-000000000007'$$);
 SELECT pg_temp.assert_denied('Own direct order delete requires privileged RPC',$$DELETE FROM public.orders WHERE id='a0000000-0000-4000-8000-000000000007'$$);
+SELECT pg_temp.assert_denied('Own ingredient insert',$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('a0000000-0000-4000-8000-000000000001','Unauthorized RLS ingredient','kg')$);
+SELECT pg_temp.assert_denied('Own ingredient update',$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='a0000000-0000-4000-8000-00000000000d'$);
+SELECT pg_temp.assert_denied('Own ingredient delete',$DELETE FROM public.ingredients WHERE id='a0000000-0000-4000-8000-00000000000d'$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient insert',$INSERT INTO public.ingredients(restaurant_id,name,unit) VALUES ('b0000000-0000-4000-8000-000000000002','Unauthorized RLS ingredient','kg')$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient update',$UPDATE public.ingredients SET name='Unauthorized RLS ingredient' WHERE id='b0000000-0000-4000-8000-00000000000e'$);
+SELECT pg_temp.assert_denied('Cross tenant ingredient delete',$DELETE FROM public.ingredients WHERE id='b0000000-0000-4000-8000-00000000000e'$);
 SELECT set_config('request.jwt.claim.sub','b2222222-2222-4222-8222-222222222222',true);
 SELECT pg_temp.assert_rows('Owner B sees own order',$$SELECT id FROM public.orders WHERE id='b0000000-0000-4000-8000-000000000008'$$,1);
 SELECT pg_temp.assert_rows('Owner B cannot read A order',$$SELECT id FROM public.orders WHERE id='a0000000-0000-4000-8000-000000000007'$$,0);
@@ -127,6 +133,8 @@ SELECT pg_temp.assert_denied('Anonymous order insert',$$INSERT INTO public.order
 RESET ROLE;
 DO $verify$
 BEGIN
+ IF (SELECT count(*) FROM public.ingredients WHERE (id='a0000000-0000-4000-8000-00000000000d' AND name='Fixture ingredient A') OR (id='b0000000-0000-4000-8000-00000000000e' AND name='Fixture ingredient B')) <> 2 THEN RAISE EXCEPTION 'Ingredient fixture modified or deleted'; END IF;
+ IF EXISTS (SELECT FROM public.ingredients WHERE name='Unauthorized RLS ingredient') THEN RAISE EXCEPTION 'Unauthorized ingredient persisted'; END IF;
  IF (SELECT special_instructions FROM public.orders WHERE id='b0000000-0000-4000-8000-000000000008') IS NOT NULL THEN RAISE EXCEPTION 'Tenant B order modified'; END IF;
  IF (SELECT count(*) FROM public.orders WHERE order_number IN (90002,90003)) <> 0 THEN RAISE EXCEPTION 'Unauthorized order persisted'; END IF;
 END $verify$;
