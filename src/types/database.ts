@@ -1,4 +1,5 @@
 import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+import type { AvailabilityWindow, MenuAvailabilityReason } from '@/services/menu/availability';
 
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
@@ -65,6 +66,8 @@ export interface TaxConfig {
   cgstPercent?: number;
   sgstPercent?: number;
   pricesIncludeTax?: boolean;
+  serviceChargeApplyAfterDiscount?: boolean;
+  discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; startsAt?: string | null; endsAt?: string | null; minimumSubtotalPaise?: number; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
 }
 
 export interface PaymentConfig {
@@ -280,6 +283,7 @@ export interface DbMenuItemRow {
   image_url: string | null;
   dietary_type: DietaryType;
   prep_time_minutes: number;
+  availability_windows?: AvailabilityWindow[] | null;
   is_available: boolean;
   is_popular: boolean;
   is_recommended: boolean;
@@ -323,6 +327,7 @@ export interface DbOrderRow {
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
   idempotency_key?: string | null;
+  pricing_snapshot?: Record<string, unknown>;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
   created_at: string;
@@ -510,6 +515,9 @@ export interface DbStockMovementRow {
   notes: string | null;
   performed_by: string | null;
   created_at: string;
+  wastage_reason?: string | null;
+  unit_snapshot?: string | null;
+  cost_per_unit_paise_snapshot?: number | null;
 }
 
 export interface DbFeedbackRow {
@@ -741,6 +749,8 @@ export interface MenuItemModel {
   imageUrl: string | null;
   dietaryType: DietaryType;
   prepTimeMinutes: number;
+  availabilityWindows?: AvailabilityWindow[] | null;
+  availabilityReason?: MenuAvailabilityReason;
   isAvailable: boolean;
   isPopular: boolean;
   isRecommended: boolean;
@@ -784,6 +794,7 @@ export interface OrderModel {
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
   idempotencyKey?: string | null;
+  pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;

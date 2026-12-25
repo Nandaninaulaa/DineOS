@@ -16,6 +16,7 @@ import {
 import { useToast } from '@/components/ui/Toast';
 import { MenuCsvPanel } from '@/components/admin/MenuCsvPanel';
 import { formatINR } from '@/lib/utils';
+import type { AvailabilityWindow, Weekday } from '@/services/menu/availability';
 
 interface CategoryRow {
   id: string;
@@ -41,6 +42,7 @@ interface MenuItemRow {
   imageUrl: string | null;
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';
   prepTimeMinutes: number;
+  availabilityWindows?: AvailabilityWindow[] | null;
   isAvailable: boolean;
   isPopular: boolean;
   isRecommended: boolean;
@@ -82,6 +84,8 @@ export default function AdminMenuPage() {
     isRecommended: false,
   });
   const [customizations, setCustomizations] = useState<CustomizationFormRow[]>([]);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [availabilityWindows, setAvailabilityWindows] = useState<AvailabilityWindow[]>([]);
 
   const loadData = useCallback(async () => {
     try {
@@ -116,6 +120,8 @@ export default function AdminMenuPage() {
       isRecommended: false,
     });
     setCustomizations([]);
+    setScheduleEnabled(false);
+    setAvailabilityWindows([]);
     setModalOpen(true);
   };
 
@@ -133,6 +139,8 @@ export default function AdminMenuPage() {
       isPopular: item.isPopular,
       isRecommended: item.isRecommended,
     });
+    setScheduleEnabled(item.availabilityWindows !== null && item.availabilityWindows !== undefined);
+    setAvailabilityWindows(item.availabilityWindows ?? []);
     setCustomizations(
       item.customizations.map((c) => ({
         groupName: c.groupName,
@@ -179,6 +187,7 @@ export default function AdminMenuPage() {
         imageUrl: form.imageUrl.trim(),
         dietaryType: form.dietaryType,
         prepTimeMinutes: Number(form.prepTimeMinutes),
+        availabilityWindows: scheduleEnabled ? availabilityWindows : null,
         isAvailable: form.isAvailable,
         isPopular: form.isPopular,
         isRecommended: form.isRecommended,
@@ -496,6 +505,65 @@ export default function AdminMenuPage() {
               </label>
             ))}
           </div>
+
+          <fieldset className="space-y-3 rounded-lg border border-[#171717]/15 p-3">
+            <legend className="text-sm font-semibold text-[#171717]">Scheduled availability</legend>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={scheduleEnabled}
+                onChange={(event) => {
+                  setScheduleEnabled(event.target.checked);
+                  if (event.target.checked && availabilityWindows.length === 0)
+                    setAvailabilityWindows([{ day: 0, start: '09:00', end: '17:00' }]);
+                }}
+              />
+              Limit ordering to specified restaurant-local days and times
+            </label>
+            <p className="text-xs text-[#525252]">
+              Monday is day one. Times use the restaurant timezone. Overnight windows carry into the next day.
+              Manual out-of-stock always overrides this schedule.
+            </p>
+            {scheduleEnabled && (
+              <div className="space-y-2">
+                {availabilityWindows.map((window, idx) => (
+                  <div key={idx} className="flex flex-wrap items-end gap-2 rounded-lg border p-2">
+                    <label className="flex-1 min-w-32 text-xs">Day
+                      <select aria-label={`Weekday for window ${idx + 1}`}
+                        value={window.day}
+                        onChange={(event) => setAvailabilityWindows((current) =>
+                          current.map((entry, i) => i === idx ? { ...entry, day: Number(event.target.value) as Weekday } : entry))}
+                        className="mt-1 block h-10 w-full rounded-lg border px-2">
+                        {['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((day, i) =>
+                          <option key={day} value={i}>{day}</option>)}
+                      </select>
+                    </label>
+                    <label className="flex-1 min-w-24 text-xs">Start
+                      <input type="time" required value={window.start}
+                        onChange={(event) => setAvailabilityWindows((current) =>
+                          current.map((entry, i) => i === idx ? { ...entry, start: event.target.value } : entry))}
+                        className="mt-1 block h-10 w-full rounded-lg border px-2" />
+                    </label>
+                    <label className="flex-1 min-w-24 text-xs">End
+                      <input type="time" required value={window.end}
+                        onChange={(event) => setAvailabilityWindows((current) =>
+                          current.map((entry, i) => i === idx ? { ...entry, end: event.target.value } : entry))}
+                        className="mt-1 block h-10 w-full rounded-lg border px-2" />
+                    </label>
+                    <Button variant="outline" type="button" size="sm"
+                      onClick={() => setAvailabilityWindows((current) => current.filter((_, i) => i !== idx))}>
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                <Button type="button" variant="outline" size="sm"
+                  onClick={() => setAvailabilityWindows((current) =>
+                    [...current, { day: 0, start: '09:00', end: '17:00' }])}
+                  disabled={availabilityWindows.length >= 56}>Add service window</Button>
+                {availabilityWindows.length === 0 && (
+                  <p role="alert" className="text-xs text-red-700">Add at least one window or disable scheduling.</p>
+                )}
+              </div>
+            )}
+          </fieldset>
 
           {/* Variants & Add-ons Builder */}
           <div className="border-t border-[#171717]/8 pt-3 space-y-2">

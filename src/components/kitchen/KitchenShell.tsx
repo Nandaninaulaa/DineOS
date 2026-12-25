@@ -32,6 +32,7 @@ export function KitchenShell({
     { href: '/kitchen/schedule', label: 'My schedule', icon: CalendarDays },
     { href: '/kitchen', label: 'Live Queue', icon: LayoutGrid },
     { href: '/kitchen/history', label: 'Ticket History', icon: History },
+    { href: '/notification-preferences', label: 'Notifications', icon: History },
   ];
 
   return (

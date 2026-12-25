@@ -9,11 +9,10 @@ import {
   Flame,
   RefreshCw,
   Search,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
+import { useNotificationDelivery } from '@/hooks/useNotificationDelivery';
 import { cn, formatDateTime } from '@/lib/utils';
 import {
   canAdvanceTicket,
@@ -88,7 +87,8 @@ export function KitchenBoardClient({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [sortMode, setSortMode] = useState<KitchenTicketSortMode>('oldest');
   const [search, setSearch] = useState('');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const deliverNotifications = useNotificationDelivery(playKitchenChime);
+  const [criticalAlerts, setCriticalAlerts] = useState<Array<{ id: string; title: string }>>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
@@ -97,7 +97,6 @@ export function KitchenBoardClient({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const knownPlacedIdsRef = useRef<Set<string> | null>(null);
   const loadSeqRef = useRef(0);
 
   const loadOrders = useCallback(async () => {
@@ -115,23 +114,16 @@ export function KitchenBoardClient({
       setStockAlerts(json.stockAlerts || []);
 
       if (view === 'active') {
-        const placedIds = new Set(list.filter((t) => t.status === 'PLACED').map((t) => t.id));
-        if (knownPlacedIdsRef.current !== null && soundEnabled) {
-          for (const id of placedIds) {
-            if (!knownPlacedIdsRef.current.has(id)) {
-              playKitchenChime();
-              break;
-            }
-          }
-        }
-        knownPlacedIdsRef.current = placedIds;
+        const events: Array<{ id: string; type: string; title: string }> = json.notificationEvents ?? [];
+        setCriticalAlerts(events.filter(e => e.type === 'ORDER_DELAYED'));
+        if (json.notificationPreferences) deliverNotifications(events, json.notificationPreferences);
       }
     } catch {
       // Keep showing the last good board; polling/realtime retries.
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [soundEnabled, view]);
+  }, [deliverNotifications, view]);
 
   useEffect(() => {
     const timer = setTimeout(() => void loadOrders(), 0);
@@ -303,6 +295,10 @@ export function KitchenBoardClient({
 
   return (
     <div className="space-y-5">
+      {view === 'active' && criticalAlerts.map(alert => (
+        <div key={alert.id} role="alert" className="rounded-lg border border-red-500 bg-red-950 p-3 text-sm text-red-100">{alert.title}</div>
+      ))}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-white">
@@ -337,29 +333,7 @@ export function KitchenBoardClient({
                 : 'Auto-Polling (5s)'}
           </span>
 
-          {view === 'active' && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = !soundEnabled;
-                setSoundEnabled(next);
-                if (next) playKitchenChime();
-              }}
-              className={cn(
-                'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors',
-                soundEnabled
-                  ? 'border-[#c2410c] bg-[#c2410c]/20 text-orange-200'
-                  : 'border-white/15 bg-white/5 text-[#a1a1a6] hover:text-white'
-              )}
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
-              {soundEnabled ? 'Sound On' : 'Sound Off'}
-            </button>
-          )}
+
 
           <button
             type="button"

@@ -13,7 +13,7 @@ export async function GET() {
     if (!actor) {
       return NextResponse.json({ notifications: [] });
     }
-    const items = await listUserNotifications(actor.userId);
+    const items = await listUserNotifications(actor.userId, actor.restaurantId);
     return NextResponse.json({ notifications: items });
   } catch (err) {
     return jsonError(err);
@@ -28,9 +28,9 @@ export async function PATCH(request: Request) {
     }
     const body = (await request.json().catch(() => ({}))) as { notificationId?: string };
     if (body.notificationId) {
-      await markNotificationRead(actor.userId, body.notificationId);
+      await markNotificationRead(actor.userId, body.notificationId, actor.restaurantId);
     } else {
-      await markAllNotificationsRead(actor.userId);
+      await markAllNotificationsRead(actor.userId, actor.restaurantId);
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

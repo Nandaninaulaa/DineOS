@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateAvailabilitySchedule, type Weekday } from '@/services/menu/availability';
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -61,6 +62,30 @@ export const restaurantSettingsSchema = z.object({
     cgstPercent: z.coerce.number().min(0).max(25).optional(),
     sgstPercent: z.coerce.number().min(0).max(25).optional(),
     pricesIncludeTax: z.boolean().optional(),
+    serviceChargeApplyAfterDiscount: z.boolean().optional(),
+    discountRules: z.array(z.object({
+      id: z.string().trim().min(1).max(80),
+      label: z.string().trim().min(1).max(80),
+      enabled: z.boolean(),
+      type: z.enum(['PERCENTAGE', 'FIXED']),
+      value: z.coerce.number().positive().max(100000000),
+      priority: z.coerce.number().int().min(0).max(10000),
+      startsAt: z.string().datetime().nullable().optional(),
+      endsAt: z.string().datetime().nullable().optional(),
+      minimumSubtotalPaise: z.coerce.number().int().nonnegative().optional(),
+      menuItemIds: z.array(z.string().uuid()).max(100).optional(),
+      categoryIds: z.array(z.string().uuid()).max(100).optional(),
+      requiresCustomer: z.boolean().optional(),
+    }).refine(rule => rule.type !== 'PERCENTAGE' || rule.value <= 100, {
+      message: 'Percentage discounts cannot exceed 100%',
+      path: ['value'],
+    }).refine(rule => rule.type !== 'FIXED' || Number.isInteger(rule.value), {
+      message: 'Fixed discounts must be whole paise',
+      path: ['value'],
+    }).refine(rule => !rule.startsAt || !rule.endsAt || new Date(rule.endsAt) > new Date(rule.startsAt), {
+      message: 'Discount end time must be after its start time',
+      path: ['endsAt'],
+    })).max(20).optional(),
   }),
   paymentConfig: z.object({
     allowCash: z.boolean(),
@@ -77,6 +102,34 @@ export const restaurantSettingsSchema = z.object({
     autoOutOfStockOnZeroInventory: z.boolean(),
     overdueThresholdMinutes: z.coerce.number().int().min(3).max(120),
   }),
+});
+
+export const pricingRulesUpdateSchema = z.object({
+  serviceChargePercent: z.coerce.number().min(0).max(30),
+  serviceChargeApplyAfterDiscount: z.boolean(),
+  discountRules: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(80),
+    enabled: z.boolean(),
+    type: z.enum(['PERCENTAGE', 'FIXED']),
+    value: z.coerce.number().positive().max(100000000),
+    priority: z.coerce.number().int().min(0).max(10000),
+    startsAt: z.string().datetime().nullable().optional(),
+    endsAt: z.string().datetime().nullable().optional(),
+    minimumSubtotalPaise: z.coerce.number().int().nonnegative().optional(),
+    menuItemIds: z.array(z.string().uuid()).max(100).optional(),
+    categoryIds: z.array(z.string().uuid()).max(100).optional(),
+    requiresCustomer: z.boolean().optional(),
+  }).refine(rule => rule.type !== 'PERCENTAGE' || rule.value <= 100, {
+    message: 'Percentage discounts cannot exceed 100%',
+    path: ['value'],
+  }).refine(rule => rule.type !== 'FIXED' || Number.isInteger(rule.value), {
+    message: 'Fixed discounts must be whole paise',
+    path: ['value'],
+  }).refine(rule => !rule.startsAt || !rule.endsAt || new Date(rule.endsAt) > new Date(rule.startsAt), {
+    message: 'Discount end time must be after its start time',
+    path: ['endsAt'],
+  })).max(20),
 });
 
 export const staffInviteSchema = z
@@ -199,6 +252,17 @@ export const menuCustomizationInputSchema = z.object({
   displayOrder: z.coerce.number().int().min(0).default(0),
 });
 
+export const availabilityWindowSchema = z.object({
+  day: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]) as z.ZodType<Weekday>,
+  start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+}).strict();
+
+export const availabilityScheduleSchema = z.array(availabilityWindowSchema).min(1).max(56)
+  .refine((windows) => validateAvailabilitySchedule(windows).valid, {
+    message: 'Invalid or overlapping weekly schedule',
+  }).nullable();
+
 export const menuItemSchema = z.object({
   categoryId: z.string().uuid('Valid category required'),
   name: z.string().trim().min(2, 'Dish name is required').max(120),
@@ -207,6 +271,7 @@ export const menuItemSchema = z.object({
   imageUrl: z.string().trim().url('Valid image URL required').optional().or(z.literal('')),
   dietaryType: z.enum(['VEG', 'NON_VEG', 'EGG', 'VEGAN']).default('VEG'),
   prepTimeMinutes: z.coerce.number().int().min(0).max(240).default(15),
+  availabilityWindows: availabilityScheduleSchema.optional(),
   isAvailable: z.boolean().default(true),
   isPopular: z.boolean().default(false),
   isRecommended: z.boolean().default(false),
@@ -261,12 +326,34 @@ export const createIngredientSchema = z.object({
   lowStockThreshold: z.coerce.number().min(0).default(0),
 });
 
-export const adjustStockSchema = z.object({
-  movementType: z.enum(['RESTOCK', 'ADJUSTMENT', 'WASTAGE']),
-  quantityDelta: z.coerce.number(),
-  lowStockThreshold: z.coerce.number().min(0).optional(),
-  notes: z.string().trim().max(300).optional(),
-});
+export const adjustStockSchema = z
+  .object({
+    movementType: z.enum(['RESTOCK', 'ADJUSTMENT', 'WASTAGE']),
+    quantityDelta: z.coerce.number().finite(),
+    lowStockThreshold: z.coerce.number().min(0).optional(),
+    notes: z.string().trim().max(300).optional(),
+    wastageReason: z.enum([
+      'SPOILAGE',
+      'EXPIRY',
+      'DAMAGE',
+      'PREPARATION_ERROR',
+      'OTHER',
+    ]).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.quantityDelta === 0) {
+      ctx.addIssue({ code: 'custom', path: ['quantityDelta'], message: 'Quantity must be greater than zero' });
+    }
+    if (value.movementType !== 'ADJUSTMENT' && value.quantityDelta < 0) {
+      ctx.addIssue({ code: 'custom', path: ['quantityDelta'], message: 'Quantity must be positive' });
+    }
+    if (value.movementType === 'WASTAGE' && !value.wastageReason) {
+      ctx.addIssue({ code: 'custom', path: ['wastageReason'], message: 'Select a wastage reason' });
+    }
+    if (value.movementType !== 'WASTAGE' && value.wastageReason) {
+      ctx.addIssue({ code: 'custom', path: ['wastageReason'], message: 'Wastage reason is only valid for wastage movements' });
+    }
+  });
 
 export const upsertRecipeSchema = z.object({
   menuItemId: z.string().uuid('Valid menu item required'),
