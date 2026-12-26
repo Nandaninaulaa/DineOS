@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { orderActionSchema } from '@/services/procurement/logic';
 
 const db=new PGlite();
+let migratedOpeningBalance: {source:string;received_at:string|null;expires_on:string|null;unit_cost_paise_snapshot:number|null;remaining:number}|null=null;
 const restaurant='11111111-1111-4111-8111-111111111111';
 const other='99999999-9999-4999-8999-999999999999';
 const user='22222222-2222-4222-8222-222222222222';
@@ -139,6 +140,14 @@ beforeAll(async()=>{
   await db.query('INSERT INTO inventory(restaurant_id,ingredient_id,current_quantity,low_stock_threshold) VALUES ($1,$2,8,1),($3,$4,7,1)',
     [restaurant,ingredient,other,otherIngredient]);
   await db.exec(await readFile('supabase/migrations/00023_ingredient_batch_expiry.sql','utf8'));
+  const {rows:opening}=await db.query<{
+    source:string;received_at:string|null;expires_on:string|null;
+    unit_cost_paise_snapshot:number|null;remaining_quantity:number|string
+  }>('SELECT source,received_at,expires_on,unit_cost_paise_snapshot,remaining_quantity FROM inventory_batches WHERE restaurant_id=$1 AND ingredient_id=$2',
+    [restaurant,ingredient]);
+  migratedOpeningBalance={source:opening[0].source,received_at:opening[0].received_at,
+    expires_on:opening[0].expires_on,unit_cost_paise_snapshot:opening[0].unit_cost_paise_snapshot,
+    remaining:Number(opening[0].remaining_quantity)};
 },60000);
 
 beforeEach(async()=>{
@@ -153,6 +162,10 @@ afterAll(async()=>{await db.close();});
 
 describe('batch inventory and expiry accounting',()=>{
   it('backfills opening balance without assumed received or expiry dates',async()=>{
+    expect(migratedOpeningBalance).toEqual({
+      source:'LEGACY',received_at:null,expires_on:null,
+      unit_cost_paise_snapshot:null,remaining:8,
+    });
     const lots=await batches();
     expect(lots).toHaveLength(1);
     expect(lots[0]).toMatchObject({source:'LEGACY',expires_on:null});
