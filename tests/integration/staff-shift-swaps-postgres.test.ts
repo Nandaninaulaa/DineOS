@@ -32,13 +32,13 @@ async function swap(client: Client, action: string, actor: string, requestId?: s
   );
   return result.rows[0].result;
 }
-async function waitForLock(holder: Client, waiter: Client, observer: Client, settled: () => boolean) {
+async function waitForLock(holderPid: number, waiterPid: number, observer: Client, settled: () => boolean) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     // A fresh statement observes the current lock wait, not a cached snapshot.
     const {rows} = await observer.query<{blocked:boolean}>(
       'SELECT $1::integer=ANY(pg_blocking_pids($2::integer)) AS blocked',
-      [holder.processID,waiter.processID],
+      [holderPid,waiterPid],
     );
     if (rows[0]?.blocked) return;
     if (settled()) break;
@@ -116,13 +116,15 @@ describe.skipIf(!url)('shift swap race safety: separate PostgreSQL connections',
   it('allows exactly one of two simultaneous manager approvals',async()=>{
     const request=await swap(monitor,'CREATE',alice,undefined,firstShift,secondShift,bob);
     await swap(monitor,'ACCEPT',bob,request.id);
+    const holderPid = Number((await first.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    const waiterPid = Number((await second.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
     await first.query('BEGIN');
     await swap(first,'APPROVE',manager,request.id);
     let finished=false;
     const pending=swap(second,'APPROVE',manager,request.id).finally(()=>{finished=true;});
     pending.catch(()=>undefined);
     try {
-      await waitForLock(first,second,monitor,()=>finished);
+      await waitForLock(holderPid,waiterPid,monitor,()=>finished);
       await first.query('COMMIT');
       await expect(pending).rejects.toThrow('no longer actionable');
     } finally {
@@ -144,13 +146,15 @@ describe.skipIf(!url)('shift swap race safety: separate PostgreSQL connections',
   });
 
   it('serializes simultaneous reversed requests and rejects the duplicate',async()=>{
+    const holderPid = Number((await first.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    const waiterPid = Number((await second.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
     await first.query('BEGIN');
     await swap(first,'CREATE',alice,undefined,firstShift,secondShift,bob);
     let finished=false;
     const pending=swap(second,'CREATE',bob,undefined,secondShift,firstShift,alice).finally(()=>{finished=true;});
     pending.catch(()=>undefined);
     try {
-      await waitForLock(first,second,monitor,()=>finished);
+      await waitForLock(holderPid,waiterPid,monitor,()=>finished);
       await first.query('COMMIT');
       await expect(pending).rejects.toThrow('already pending');
     } finally {
