@@ -139,6 +139,7 @@ DECLARE
   v_target TEXT;
   v_step TEXT;
   v_result JSONB;
+  v_low_stock JSONB := '[]'::jsonb;
 BEGIN
   SELECT o.* INTO v_order FROM public.orders o
   JOIN public.preparation_station_tickets t ON t.order_id=o.id
@@ -194,11 +195,13 @@ BEGIN
       v_result:=public.rpc_transition_order_status(
         p_restaurant_id,v_order.id,v_order.status,v_step::public.order_status,
         p_actor_user_id,p_actor_member_id,'Station progress',NULL);
+      v_low_stock:=v_low_stock || coalesce(v_result->'lowStockTriggered','[]'::jsonb);
       SELECT * INTO v_order FROM public.orders WHERE id=v_order.id;
     END IF;
   END LOOP;
   RETURN jsonb_build_object('ticket',to_jsonb(v_ticket),'order',to_jsonb(v_order),
-    'orderBecameReady',v_order.status='READY' AND (v_result->'order'->>'status')='READY');
+    'orderBecameReady',v_order.status='READY' AND (v_result->'order'->>'status')='READY',
+    'lowStockTriggered',v_low_stock);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.rpc_transition_station_ticket(UUID,UUID,UUID,UUID,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
@@ -251,7 +254,7 @@ CREATE POLICY station_read ON public.preparation_stations FOR SELECT USING (
   public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])
   OR EXISTS(SELECT 1 FROM public.restaurant_members rm JOIN public.preparation_station_members sm
     ON sm.member_id=rm.id AND sm.station_id=preparation_stations.id
-    WHERE rm.user_id=auth.uid() AND rm.restaurant_id=restaurant_id AND rm.status='ACTIVE' AND rm.role='KITCHEN')
+    WHERE rm.user_id=auth.uid() AND rm.restaurant_id=preparation_stations.restaurant_id AND rm.status='ACTIVE' AND rm.role='KITCHEN')
 );
 CREATE POLICY station_ticket_read ON public.preparation_station_tickets FOR SELECT USING (
   public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])

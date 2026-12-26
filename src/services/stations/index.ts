@@ -142,11 +142,23 @@ export async function transitionStationTicket(
   const result=unwrapData<{
     ticket:{id:string;status:string};order:{id:string;order_number:number;status:string};
     orderBecameReady:boolean;
+    lowStockTriggered:Array<{ingredientId:string;name:string;unit:string;newQty:number;threshold:number}>;
   }>(await requireSupabaseDb().rpc('rpc_transition_station_ticket',{
     p_restaurant_id:actor.restaurantId,p_ticket_id:ticketId,
     p_actor_user_id:actor.userId,p_actor_member_id:actor.memberId,
     p_expected_status:current,p_next_status:next,
   }),'transitionStationTicket');
+  for(const low of result.lowStockTriggered ?? []){
+    try{
+      await createOrTouchAlert({
+        restaurantId:actor.restaurantId,type:'LOW_STOCK',
+        title:`Low stock: ${low.name}`,
+        description:`${low.name} is at ${Number(low.newQty).toFixed(3)} ${low.unit} (threshold ${Number(low.threshold).toFixed(3)} ${low.unit})`,
+        relatedEntityType:'ingredient',relatedEntityId:low.ingredientId,
+        dedupeKey:buildAlertDedupeKey('LOW_STOCK',low.ingredientId),
+      });
+    }catch(e){console.error('[Station low-stock alert]',e);}
+  }
   if(result.orderBecameReady){
     try{
       await createOrTouchAlert({
