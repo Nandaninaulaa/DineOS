@@ -22,6 +22,7 @@ export function AnalyticsReportSchedules() {
   const [periodDays, setPeriodDays] = useState(7);
   const [recipientMemberId, setRecipientMemberId] = useState('');
   const [reportTypes, setReportTypes] = useState<string[]>(['OVERVIEW']);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,13 +48,14 @@ export function AnalyticsReportSchedules() {
       const response = await fetch('/api/admin/analytics-reports', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          frequency, sendTime, weekday: frequency === 'WEEKLY' ? weekday : undefined,
+          id: editingId || undefined, frequency, sendTime, weekday: frequency === 'WEEKLY' ? weekday : undefined,
           monthDay: frequency === 'MONTHLY' ? monthDay : undefined,
           periodDays, recipientMemberId, reportTypes,
         }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Unable to save schedule.');
+      setEditingId(null);
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save schedule.'); }
     finally { setBusy(false); }
@@ -74,7 +76,7 @@ export function AnalyticsReportSchedules() {
 
   return <div className="space-y-6">
     <section className="rounded-xl border border-[#e5e5e5] bg-white p-5">
-      <h2 className="text-lg font-medium text-[#171717]">Create a report schedule</h2>
+      <h2 className="text-lg font-medium text-[#171717]">{editingId ? 'Edit report schedule' : 'Create a report schedule'}</h2>
       <p className="mt-1 text-sm text-[#737373]">Reports use the restaurant timezone and only verified owner or manager email addresses.</p>
       {recipients.length === 0 ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No eligible recipients with verified email addresses are available.</p> :
       <form onSubmit={createSchedule} className="mt-4 grid gap-4 md:grid-cols-2">
@@ -119,7 +121,7 @@ export function AnalyticsReportSchedules() {
         </fieldset>
         <div className="md:col-span-2">
           <button disabled={busy || !recipientMemberId || reportTypes.length === 0} className="rounded-lg bg-[#171717] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-            {busy ? 'Saving…' : 'Create schedule'}
+            {busy ? 'Saving…' : editingId ? 'Save changes' : 'Create schedule'}
           </button>
         </div>
       </form>}
@@ -134,6 +136,7 @@ export function AnalyticsReportSchedules() {
             <p className="text-xs text-[#737373]">Next run: {new Date(schedule.next_run_at).toLocaleString()} · {schedule.is_active ? 'Active' : 'Paused'}</p>
           </div>
           <div className="flex gap-2">
+            <button disabled={busy} onClick={() => { setEditingId(schedule.id); setFrequency(schedule.frequency); setSendTime(schedule.send_time.slice(0, 5)); setWeekday(schedule.weekday || 1); setMonthDay(schedule.month_day || 1); setPeriodDays(schedule.period_days); setReportTypes(schedule.report_types); setRecipientMemberId(schedule.recipient?.memberId || ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="rounded-lg border px-3 py-2 text-sm">Edit</button>
             <button disabled={busy} onClick={() => void act(schedule.id, schedule.is_active ? 'PAUSE' : 'RESUME')} className="rounded-lg border px-3 py-2 text-sm">{schedule.is_active ? 'Pause' : 'Resume'}</button>
             <button disabled={busy} onClick={() => { if (window.confirm('Delete this report schedule?')) void act(schedule.id, 'DELETE'); }} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700">Delete</button>
           </div>
