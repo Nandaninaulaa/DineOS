@@ -77,7 +77,7 @@ export function AnalyticsReportSchedules() {
   return <div className="space-y-6">
     <section className="rounded-xl border border-[#e5e5e5] bg-white p-5">
       <h2 className="text-lg font-medium text-[#171717]">{editingId ? 'Edit report schedule' : 'Create a report schedule'}</h2>
-      <p className="mt-1 text-sm text-[#737373]">Reports use the restaurant timezone and only verified owner or manager email addresses.</p>
+      <p className="mt-1 text-sm text-[#737373]">Reports use the restaurant timezone and only verified email addresses from active restaurant staff.</p>
       {recipients.length === 0 ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No eligible recipients with verified email addresses are available.</p> :
       <form onSubmit={createSchedule} className="mt-4 grid gap-4 md:grid-cols-2">
         <label className="grid gap-1 text-sm">Send to
