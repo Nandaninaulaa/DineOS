@@ -122,6 +122,27 @@ BEGIN
     RAISE EXCEPTION 'Close the active break before closing this attendance record.';
   END IF;
 
+  -- A correction may not move either shift boundary across a recorded break.
+  -- Validate every interval while the attendance row is locked so the check and
+  -- the audited update observe the same version of the record.
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_before.breaks) AS item(break_item)
+    CROSS JOIN LATERAL (
+      SELECT
+        (item.break_item->>'startedAt')::timestamptz AS break_started_at,
+        NULLIF(item.break_item->>'endedAt', 'null')::timestamptz AS break_ended_at
+    ) AS interval
+    WHERE interval.break_started_at < p_clock_in_at
+       OR (interval.break_ended_at IS NOT NULL AND interval.break_ended_at < interval.break_started_at)
+       OR (p_clock_out_at IS NOT NULL AND (
+         interval.break_started_at > p_clock_out_at
+         OR (interval.break_ended_at IS NOT NULL AND interval.break_ended_at > p_clock_out_at)
+       ))
+  ) THEN
+    RAISE EXCEPTION 'Corrected shift boundaries must contain every recorded break interval.';
+  END IF;
+
   UPDATE public.staff_attendance
   SET clock_in_at = p_clock_in_at,
       clock_out_at = p_clock_out_at,
