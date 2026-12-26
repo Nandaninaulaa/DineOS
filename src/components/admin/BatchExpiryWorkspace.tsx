@@ -152,7 +152,7 @@ export function BatchExpiryWorkspace(){
               <th className="px-4 py-3">Remaining</th><th className="px-4 py-3">Unit cost</th>
               <th className="px-4 py-3">Status / action</th>
             </tr></thead>
-            <tbody>{group.batches.map(b=><tr key={b.id} className="border-b last:border-0">
+            <tbody>{group.batches.map(b=><tr id={'batch-'+b.id} key={b.id} className="border-b last:border-0">
               <td className="px-4 py-3"><p className="font-medium">{b.lot_reference||'(no lot reference)'}</p>
                 <p className="text-neutral-500">{b.source}{b.purchase_receipt_id?' · PO receipt':''}</p></td>
               <td className="px-4 py-3">{b.received_at?new Date(b.received_at).toLocaleDateString():'Unknown (legacy)'}</td>
