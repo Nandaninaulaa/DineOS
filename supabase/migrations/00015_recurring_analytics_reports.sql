@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS public.analytics_report_deliveries (
   restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
   scheduled_for timestamptz NOT NULL,
   status text NOT NULL DEFAULT 'PROCESSING'
-    CHECK (status IN ('PROCESSING','SENT','FAILED')),
+    CHECK (status IN ('PROCESSING','SENT','FAILED','UNKNOWN')),
   attempt_count integer NOT NULL DEFAULT 1 CHECK (attempt_count > 0),
   attempted_at timestamptz NOT NULL DEFAULT now(),
   sent_at timestamptz,
