@@ -33,7 +33,10 @@ CREATE TABLE public.inventory_batches (
     REFERENCES public.purchase_receipts(restaurant_id,id),
   FOREIGN KEY(restaurant_id,purchase_order_line_id)
     REFERENCES public.purchase_order_lines(restaurant_id,id),
-  CHECK ((source='RECEIPT')=(purchase_receipt_id IS NOT NULL AND purchase_order_line_id IS NOT NULL))
+  CHECK (
+    (source='RECEIPT' AND purchase_receipt_id IS NOT NULL AND purchase_order_line_id IS NOT NULL)
+    OR (source<>'RECEIPT' AND purchase_receipt_id IS NULL AND purchase_order_line_id IS NULL)
+  )
 );
 CREATE UNIQUE INDEX uq_receipt_batch_line ON public.inventory_batches(purchase_receipt_id,purchase_order_line_id)
   WHERE purchase_receipt_id IS NOT NULL;
