@@ -1,5 +1,6 @@
 import 'server-only';
 import { requireSupabaseDb, unwrapList } from '@/lib/db';
+import { listIngredientBatches } from '@/services/inventory/batches';
 import {
   buildReplenishmentSuggestions,
   type ReplenishmentOpenOrderLine,
@@ -101,6 +102,7 @@ export async function listReplenishmentSuggestions(restaurantId: string) {
       ingredientId: row.ingredient_id,
       currentQuantity: row.current_quantity,
       lowStockThreshold: row.low_stock_threshold,
+      expiredQuantity: expiredByIngredient.get(row.ingredient_id) ?? 0,
     })),
     suppliers: supplierRows,
     openOrderLines,
