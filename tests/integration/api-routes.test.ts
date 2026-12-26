@@ -183,7 +183,7 @@ describe('GET /api/kitchen/orders', () => {
     expect(mocks.listKitchenOrders).toHaveBeenCalledWith('rest-1', 'history', {
       status: 'READY',
       search: undefined,
-    });
+    }, actor('KITCHEN'));
   });
 
   it('defaults an unknown view to active', async () => {
@@ -195,7 +195,7 @@ describe('GET /api/kitchen/orders', () => {
     expect(mocks.listKitchenOrders).toHaveBeenCalledWith('rest-1', 'active', {
       status: undefined,
       search: undefined,
-    });
+    }, actor('MANAGER'));
   });
 
   it('rejects unauthenticated and insufficient-permission callers', async () => {
