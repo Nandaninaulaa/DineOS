@@ -148,3 +148,40 @@ export async function sendReceiptEmail(params: {
     };
   }
 }
+
+
+export async function sendAnalyticsReportEmail(params: {
+  to: string;
+  restaurantName: string;
+  periodLabel: string;
+  reportTitle: string;
+  metrics: Array<{ label: string; value: string }>;
+}): Promise<EmailSendResult> {
+  const cfg = getSmtpConfig();
+  if (!cfg) return { sent: false, reason: 'SMTP_NOT_CONFIGURED' };
+
+  const rows = params.metrics.map((metric) =>
+    `<tr><td style="padding:10px;border-bottom:1px solid #eee;color:#525252">${escapeHtml(metric.label)}</td><td style="padding:10px;border-bottom:1px solid #eee;text-align:right;font-weight:600">${escapeHtml(metric.value)}</td></tr>`
+  ).join('');
+  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:24px;color:#171717">
+    <p style="font-size:12px;color:#737373">DineOS scheduled analytics</p>
+    <h1 style="font-size:22px">${escapeHtml(params.reportTitle)}</h1>
+    <p>${escapeHtml(params.restaurantName)} · ${escapeHtml(params.periodLabel)}</p>
+    <table style="width:100%;border-collapse:collapse">${rows}</table>
+    <p style="font-size:12px;color:#737373;margin-top:24px">This report was sent by a schedule configured in DineOS.</p>
+  </div>`;
+  try {
+    const transporter = createTransporter(cfg);
+    const info = await transporter.sendMail({
+      from: cfg.from,
+      to: params.to,
+      subject: `${params.reportTitle} — ${params.restaurantName}`,
+      text: [params.restaurantName, params.periodLabel, ...params.metrics.map((m) => `${m.label}: ${m.value}`)].join('\\n'),
+      html,
+    });
+    return { sent: true, messageId: info.messageId };
+  } catch {
+    // Provider details and credentials must never be persisted in delivery logs.
+    return { sent: false, reason: 'SMTP_SEND_FAILED' };
+  }
+}
