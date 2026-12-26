@@ -6,7 +6,8 @@ import { listAttendance, recordAttendanceEvent } from '@/services/attendance';
 export async function GET(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER', 'WAITER', 'KITCHEN']);
-    const scope = new URL(request.url).searchParams.get('scope') === 'restaurant' ? 'restaurant' : 'self';
+    const requestedScope = new URL(request.url).searchParams.get('scope');
+    const scope: 'self' | 'restaurant' = requestedScope === 'restaurant' ? 'restaurant' : 'self';
     return NextResponse.json(await listAttendance(actor, scope));
   } catch (error) {
     return jsonError(error);
