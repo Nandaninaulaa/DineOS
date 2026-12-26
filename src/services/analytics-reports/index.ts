@@ -282,7 +282,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
         metrics.push({ label: 'Orders', value: String(analytics.totalOrders) });
         metrics.push({ label: 'Completed orders', value: String(analytics.completedOrders) });
         metrics.push({ label: 'Cancelled orders', value: String(analytics.cancelledOrders) });
-        metrics.push({ label: 'Average order value', value: money(analytics.averageOrderValuePaise, restaurant.data.currency || 'INR') });
+        metrics.push({ label: 'Average order value', value: money(analytics.averageOrderValuePaise, restaurantInfo.currency || 'INR') });
       }
       if (schedule.report_types.includes('OVERVIEW')) {
         metrics.push({ label: 'Low-stock ingredients', value: String(analytics.lowStockCount) });
@@ -290,7 +290,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
       }
       if (schedule.report_types.includes('POPULAR_ITEMS')) {
         analytics.popularMenuItems.slice(0, 5).forEach((item, index) =>
-          metrics.push({ label: `Popular item ${index + 1}: ${item.name}`, value: `${item.quantity} sold · ${money(item.revenuePaise, restaurant.data.currency || 'INR')}` }));
+          metrics.push({ label: `Popular item ${index + 1}: ${item.name}`, value: `${item.quantity} sold · ${money(item.revenuePaise, restaurantInfo.currency || 'INR')}` }));
       }
       const result = await sendAnalyticsReportEmail({
         to: email, restaurantName: restaurantInfo.name,
