@@ -18,6 +18,8 @@
    2. `supabase/migrations/00003_supabase_rpc_functions.sql`:
       - Provisions transactional PostgreSQL RPCs for owner onboarding, staff invite acceptance, concurrency-safe QR session joining, atomic `order_sequence` placement, inventory deduction/restoration, cash confirmation, bill splits, Razorpay capture/webhooks, and mini-game moves.
       - Explicitly revokes `anon` and `authenticated` execution privileges and grants execute strictly to `service_role`.
+   3. Apply migrations `00004` through `00014` in numeric order.
+   4. Apply `supabase/migrations/00015_recurring_analytics_reports.sql` last.
 3. In **Supabase Auth → URL Configuration**, set:
    - Site URL: `https://your-domain.com`
    - Redirect URLs: `https://your-domain.com/api/auth/callback` and `https://your-domain.com/forgot-password`
