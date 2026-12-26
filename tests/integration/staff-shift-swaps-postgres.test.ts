@@ -81,7 +81,7 @@ describe.skipIf(!url)('shift swap race safety: separate PostgreSQL connections',
       );
     `);
     await monitor.query(await readFile('supabase/migrations/00010_staff_shift_scheduling.sql','utf8'));
-    await monitor.query(await readFile('supabase/migrations/00022_staff_shift_swaps.sql','utf8'));
+    await monitor.query(await readFile('supabase/migrations/00023_staff_shift_swaps.sql','utf8'));
     await monitor.query('INSERT INTO restaurants VALUES($1,$2)',[restaurant,'UTC']);
     for (const [id,role] of [[alice,'WAITER'],[bob,'WAITER'],[manager,'MANAGER']]) {
       await monitor.query(
