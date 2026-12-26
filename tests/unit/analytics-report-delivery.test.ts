@@ -23,7 +23,7 @@ function database() {
   return {
     auth: { admin: { getUserById: async () => ({ data: { user: { email: 'staff@example.com', email_confirmed_at: 'yes' } } }) } },
     from(table: string) {
-      let filters: Array<(row: Row) => boolean> = [];
+      const filters: Array<(row: Row) => boolean> = [];
       let operation = 'select';
       let values: Row = {};
       const execute = () => {
@@ -59,6 +59,7 @@ function database() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   failFinalize = false;
   tables = {
     analytics_report_schedules: [{ id: 'schedule', restaurant_id: 'a', recipient_member_id: 'member', frequency: 'DAILY', send_time: '09:00', weekday: null, month_day: null, period_days: 1, report_types: ['REVENUE'], timezone: 'UTC', is_active: true, next_run_at: '2026-12-26T09:00:00.000Z' }],
