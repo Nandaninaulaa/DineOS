@@ -1,9 +1,71 @@
 import 'server-only';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { DomainError } from '@/lib/errors';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { getEffectivePermissions, type MemberRole } from '@/lib/permissions/rbac';
 import { canTransitionFeedbackFollowUp, isFeedbackFollowUpStatus, type FeedbackFollowUpStatus } from '@/services/feedback/follow-up-logic';
+
+type TableDefinition<Row> = {
+  Row: Row;
+  Insert: Partial<Row>;
+  Update: Partial<Row>;
+  Relationships: [];
+};
+
+interface FeedbackFollowUpRow {
+  id: string;
+  restaurant_id: string;
+  feedback_id: string;
+  status: FeedbackFollowUpStatus;
+  assignee_member_id: string | null;
+  created_by_member_id: string;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FeedbackFollowUpEventRow {
+  id: string;
+  restaurant_id: string;
+  follow_up_id: string;
+  actor_member_id: string;
+  event_type: 'CREATED' | 'STATUS_CHANGED' | 'ASSIGNEE_CHANGED' | 'NOTE_ADDED';
+  from_value: string | null;
+  to_value: string | null;
+  created_at: string;
+}
+
+interface FeedbackFollowUpNoteRow {
+  id: string;
+  restaurant_id: string;
+  follow_up_id: string;
+  author_member_id: string;
+  note: string;
+  created_at: string;
+}
+
+interface FollowUpDatabase {
+  public: {
+    Tables: {
+      feedback: TableDefinition<{ id: string; restaurant_id: string }>;
+      restaurant_members: TableDefinition<{
+        id: string;
+        restaurant_id: string;
+        role: MemberRole;
+        status: string;
+        permissions: string[];
+      }>;
+      feedback_follow_ups: TableDefinition<FeedbackFollowUpRow>;
+      feedback_follow_up_events: TableDefinition<FeedbackFollowUpEventRow>;
+      feedback_follow_up_notes: TableDefinition<FeedbackFollowUpNoteRow>;
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+}
 
 function assertStatus(value: unknown): asserts value is FeedbackFollowUpStatus {
   if (!isFeedbackFollowUpStatus(value)) {
@@ -18,22 +80,22 @@ function canManage(role: MemberRole, permissions: string[]) {
 export async function listFeedbackFollowUps(restaurantId: string, filters: {
   status?: string | null; assigneeMemberId?: string | null;
 }) {
-  const db = requireSupabaseDb();
-  let query = db.from('feedback_follow_ups' as never).select('*').eq('restaurant_id', restaurantId);
+  const db = requireSupabaseDb() as unknown as SupabaseClient<FollowUpDatabase>;
+  let query = db.from('feedback_follow_ups').select('*').eq('restaurant_id', restaurantId);
   if (filters.status) { assertStatus(filters.status); query = query.eq('status', filters.status); }
   if (filters.assigneeMemberId) query = query.eq('assignee_member_id', filters.assigneeMemberId);
   return unwrapList(await query.order('updated_at', { ascending: false }).limit(200), 'listFeedbackFollowUps');
 }
 
 export async function getFeedbackFollowUp(restaurantId: string, feedbackId: string) {
-  const db = requireSupabaseDb();
-  const followUp = unwrapMaybe(await db.from('feedback_follow_ups' as never).select('*')
+  const db = requireSupabaseDb() as unknown as SupabaseClient<FollowUpDatabase>;
+  const followUp = unwrapMaybe(await db.from('feedback_follow_ups').select('*')
     .eq('restaurant_id', restaurantId).eq('feedback_id', feedbackId).maybeSingle(), 'getFeedbackFollowUp');
   if (!followUp) return null;
   const [events, notes] = await Promise.all([
-    unwrapList(await db.from('feedback_follow_up_events' as never).select('*').eq('restaurant_id', restaurantId)
+    unwrapList(await db.from('feedback_follow_up_events').select('*').eq('restaurant_id', restaurantId)
       .eq('follow_up_id', followUp.id).order('created_at', { ascending: true }), 'followUpEvents'),
-    unwrapList(await db.from('feedback_follow_up_notes' as never).select('*').eq('restaurant_id', restaurantId)
+    unwrapList(await db.from('feedback_follow_up_notes').select('*').eq('restaurant_id', restaurantId)
       .eq('follow_up_id', followUp.id).order('created_at', { ascending: true }), 'followUpNotes'),
   ]);
   return { ...followUp, events, notes };
@@ -43,18 +105,18 @@ export async function updateFeedbackFollowUp(actor: {
   restaurantId: string; memberId: string; role: MemberRole; permissions: string[];
 }, feedbackId: string, input: { status?: unknown; assigneeMemberId?: unknown }) {
   if (!canManage(actor.role, actor.permissions)) throw new DomainError('Feedback follow-up permission required.', 403);
-  const db = requireSupabaseDb();
+  const db = requireSupabaseDb() as unknown as SupabaseClient<FollowUpDatabase>;
   const feedback = unwrapMaybe(await db.from('feedback').select('id').eq('id', feedbackId)
     .eq('restaurant_id', actor.restaurantId).maybeSingle(), 'findFollowUpFeedback');
   if (!feedback) throw new DomainError('Feedback not found.', 404);
 
-  let followUp = unwrapMaybe(await db.from('feedback_follow_ups' as never).select('*')
+  let followUp = unwrapMaybe(await db.from('feedback_follow_ups').select('*')
     .eq('restaurant_id', actor.restaurantId).eq('feedback_id', feedbackId).maybeSingle(), 'findFollowUp');
   if (!followUp) {
-    followUp = unwrapData(await db.from('feedback_follow_ups' as never).insert({
+    followUp = unwrapData(await db.from('feedback_follow_ups').insert({
       restaurant_id: actor.restaurantId, feedback_id: feedbackId, created_by_member_id: actor.memberId,
     }).select('*').single(), 'createFollowUp');
-    unwrapData(await db.from('feedback_follow_up_events' as never).insert({
+    unwrapData(await db.from('feedback_follow_up_events').insert({
       restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
       event_type: 'CREATED', to_value: 'OPEN',
     }).select('id').single(), 'auditFollowUpCreate');
@@ -67,13 +129,13 @@ export async function updateFeedbackFollowUp(actor: {
         .eq('restaurant_id', actor.restaurantId).eq('id', assigneeId).eq('status', 'ACTIVE')
         .maybeSingle(), 'validateFeedbackAssignee');
       if (!member) throw new DomainError('Assignee must be active staff in this restaurant.', 400);
-      const perms = getEffectivePermissions(member.role as MemberRole, Array.isArray(member.permissions) ? member.permissions : []);
+      const perms = getEffectivePermissions(member.role, Array.isArray(member.permissions) ? member.permissions : []);
       if (!perms.includes('FEEDBACK_VIEW')) throw new DomainError('Assignee does not have feedback follow-up permission.', 400);
     }
     if (followUp.assignee_member_id !== assigneeId) {
-      unwrapData(await db.from('feedback_follow_ups' as never).update({ assignee_member_id: assigneeId, updated_at: new Date().toISOString() })
+      unwrapData(await db.from('feedback_follow_ups').update({ assignee_member_id: assigneeId, updated_at: new Date().toISOString() })
         .eq('id', followUp.id).eq('restaurant_id', actor.restaurantId).select('*').single(), 'assignFeedbackFollowUp');
-      unwrapData(await db.from('feedback_follow_up_events' as never).insert({
+      unwrapData(await db.from('feedback_follow_up_events').insert({
         restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
         event_type: 'ASSIGNEE_CHANGED', from_value: followUp.assignee_member_id, to_value: assigneeId,
       }).select('id').single(), 'auditFeedbackAssignee');
@@ -83,14 +145,14 @@ export async function updateFeedbackFollowUp(actor: {
   if (input.status !== undefined) {
     assertStatus(input.status);
     if (input.status !== followUp.status) {
-      if (!canTransitionFeedbackFollowUp(followUp.status as FeedbackFollowUpStatus, input.status)) {
+      if (!canTransitionFeedbackFollowUp(followUp.status, input.status)) {
         throw new DomainError(`Cannot move feedback follow-up from ${followUp.status} to ${input.status}.`, 409);
       }
       const resolvedAt = input.status === 'RESOLVED' ? new Date().toISOString() : null;
-      unwrapData(await db.from('feedback_follow_ups' as never).update({
+      unwrapData(await db.from('feedback_follow_ups').update({
         status: input.status, resolved_at: resolvedAt, updated_at: new Date().toISOString(),
       }).eq('id', followUp.id).eq('restaurant_id', actor.restaurantId).select('*').single(), 'changeFeedbackFollowUpStatus');
-      unwrapData(await db.from('feedback_follow_up_events' as never).insert({
+      unwrapData(await db.from('feedback_follow_up_events').insert({
         restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
         event_type: 'STATUS_CHANGED', from_value: followUp.status, to_value: input.status,
       }).select('id').single(), 'auditFeedbackStatus');
@@ -106,14 +168,14 @@ export async function addFeedbackFollowUpNote(actor: {
   if (typeof rawNote !== 'string' || !rawNote.trim() || rawNote.trim().length > 2000) {
     throw new DomainError('Internal note must contain 1 to 2000 characters.', 400);
   }
-  const db = requireSupabaseDb();
-  const followUp = unwrapMaybe(await db.from('feedback_follow_ups' as never).select('id')
+  const db = requireSupabaseDb() as unknown as SupabaseClient<FollowUpDatabase>;
+  const followUp = unwrapMaybe(await db.from('feedback_follow_ups').select('id')
     .eq('restaurant_id', actor.restaurantId).eq('feedback_id', feedbackId).maybeSingle(), 'findNoteFollowUp');
   if (!followUp) throw new DomainError('Create a follow-up before adding internal notes.', 409);
-  unwrapData(await db.from('feedback_follow_up_notes' as never).insert({
+  unwrapData(await db.from('feedback_follow_up_notes').insert({
     restaurant_id: actor.restaurantId, follow_up_id: followUp.id, author_member_id: actor.memberId, note: rawNote.trim(),
   }).select('id').single(), 'insertFeedbackInternalNote');
-  unwrapData(await db.from('feedback_follow_up_events' as never).insert({
+  unwrapData(await db.from('feedback_follow_up_events').insert({
     restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
     event_type: 'NOTE_ADDED',
   }).select('id').single(), 'auditFeedbackNote');
