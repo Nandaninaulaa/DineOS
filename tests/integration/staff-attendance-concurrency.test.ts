@@ -122,4 +122,38 @@ describe.skipIf(!url)('Attendance RPC PostgreSQL concurrency', () => {
     }
   });
 
+  const correctRpc = (clockInAt: string, clockOutAt: string | null) =>
+    pool.query('SELECT public.rpc_correct_staff_attendance($1,$2,$3,$4,$5,$6,$7)', [
+      '66666666-6666-4666-8666-666666666666', restaurant, user, member,
+      clockInAt, clockOutAt, 'Verified correction',
+    ]);
+
+  it('rejects a corrected clock-in that moves past a recorded break', async () => {
+    const clockIn = '2026-01-01T08:00:00.000Z';
+    const clockOut = '2026-01-01T18:00:00.000Z';
+    await pool.query(
+      "UPDATE public.staff_attendance SET id=$1, clock_in_at=$2, clock_out_at=$3, breaks=$4::jsonb WHERE member_id=$5",
+      ['66666666-6666-4666-8666-666666666666', clockIn, clockOut,
+       JSON.stringify([{ startedAt: '2026-01-01T09:00:00.000Z', endedAt: '2026-01-01T09:30:00.000Z' }]), member],
+    );
+    await expect(correctRpc('2026-01-01T10:00:00.000Z', clockOut))
+      .rejects.toThrow('Corrected shift boundaries must contain every recorded break interval.');
+    const row = (await pool.query('SELECT clock_in_at FROM public.staff_attendance WHERE id=$1', ['66666666-6666-4666-8666-666666666666'])).rows[0];
+    expect(new Date(row.clock_in_at).toISOString()).toBe(clockIn);
+  });
+
+  it('rejects a corrected clock-out that ends before a recorded break', async () => {
+    const clockIn = '2026-01-01T08:00:00.000Z';
+    const clockOut = '2026-01-01T18:00:00.000Z';
+    await pool.query(
+      "UPDATE public.staff_attendance SET id=$1, clock_in_at=$2, clock_out_at=$3, breaks=$4::jsonb WHERE member_id=$5",
+      ['66666666-6666-4666-8666-666666666666', clockIn, clockOut,
+       JSON.stringify([{ startedAt: '2026-01-01T12:00:00.000Z', endedAt: '2026-01-01T12:30:00.000Z' }]), member],
+    );
+    await expect(correctRpc(clockIn, '2026-01-01T11:00:00.000Z'))
+      .rejects.toThrow('Corrected shift boundaries must contain every recorded break interval.');
+    const row = (await pool.query('SELECT clock_out_at FROM public.staff_attendance WHERE id=$1', ['66666666-6666-4666-8666-666666666666'])).rows[0];
+    expect(new Date(row.clock_out_at).toISOString()).toBe(clockOut);
+  });
+
 });
