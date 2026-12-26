@@ -39,17 +39,41 @@ CREATE INDEX IF NOT EXISTS idx_staff_attendance_audit_record
 ALTER TABLE public.staff_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.staff_attendance_audit ENABLE ROW LEVEL SECURITY;
 
+-- The selected restaurant is held in a signed application cookie, not a database
+-- JWT claim. Direct reads must fail closed for ambiguous multi-tenant sessions;
+-- the server API resolves the selected membership and scopes its service-role reads.
+CREATE OR REPLACE FUNCTION public.attendance_direct_read_allowed(
+  p_restaurant_id UUID, p_member_id UUID, p_user_id UUID, p_manager_only BOOLEAN
+) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+  SELECT (
+    SELECT count(*) = 1 FROM public.restaurant_members rm
+    JOIN public.restaurants r ON r.id = rm.restaurant_id
+    WHERE rm.user_id = auth.uid() AND rm.status = 'ACTIVE' AND r.is_active
+  ) AND EXISTS (
+    SELECT 1 FROM public.restaurant_members rm
+    JOIN public.restaurants r ON r.id = rm.restaurant_id
+    WHERE rm.user_id = auth.uid() AND rm.status = 'ACTIVE' AND r.is_active
+      AND rm.restaurant_id = p_restaurant_id
+      AND (rm.role IN ('OWNER', 'MANAGER') OR (
+        NOT p_manager_only AND rm.role IN ('WAITER', 'KITCHEN')
+        AND rm.id = p_member_id AND rm.user_id = p_user_id
+      ))
+  );
+$;
+REVOKE ALL ON FUNCTION public.attendance_direct_read_allowed(UUID, UUID, UUID, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.attendance_direct_read_allowed(UUID, UUID, UUID, BOOLEAN) TO authenticated;
+
 DROP POLICY IF EXISTS "attendance_self_or_manager_read" ON public.staff_attendance;
 CREATE POLICY "attendance_self_or_manager_read" ON public.staff_attendance
   FOR SELECT USING (
-    user_id = auth.uid()
-    OR public.has_restaurant_role(restaurant_id, ARRAY['OWNER', 'MANAGER']::member_role[])
+    public.attendance_direct_read_allowed(restaurant_id, member_id, user_id, false)
   );
 
 DROP POLICY IF EXISTS "attendance_audit_manager_read" ON public.staff_attendance_audit;
 CREATE POLICY "attendance_audit_manager_read" ON public.staff_attendance_audit
   FOR SELECT USING (
-    public.has_restaurant_role(restaurant_id, ARRAY['OWNER', 'MANAGER']::member_role[])
+    public.attendance_direct_read_allowed(restaurant_id, NULL, NULL, true)
   );
 
 -- Mutations are performed only by the server-side service-role API after resolving

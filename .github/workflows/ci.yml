@@ -81,7 +81,7 @@ jobs:
         run: |
           test -n "$ATTENDANCE_TEST_DATABASE_URL"
           npx vitest run tests/integration/staff-attendance-concurrency.test.ts --reporter=verbose --reporter=json --outputFile.json=attendance-results.json
-          node -e 'const r = require("./attendance-results.json"); if (r.numTotalTests !== 3 || r.numPassedTests !== 3 || r.numPendingTests !== 0 || r.numFailedTests !== 0) throw new Error("Expected all three attendance concurrency tests to pass without skips");'
+          node -e 'const r = require("./attendance-results.json"); if (r.numTotalTests !== 4 || r.numPassedTests !== 4 || r.numPendingTests !== 0 || r.numFailedTests !== 0) throw new Error("Expected all four attendance integration tests to pass without skips");'
       - name: Upload attendance test results
         if: always()
         uses: actions/upload-artifact@v4

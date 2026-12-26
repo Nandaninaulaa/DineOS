@@ -28,11 +28,14 @@ describe.skipIf(!url)('Attendance RPC PostgreSQL concurrency', () => {
     if (cutoff < 0) throw new Error('Schema boundary missing');
     await pool.query(`CREATE SCHEMA IF NOT EXISTS auth;
       CREATE TABLE auth.users (id UUID PRIMARY KEY);
-      CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS 'SELECT NULL::uuid';
+      CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS
+        'SELECT nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid';
+      
       DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
     await pool.query(schema.slice(0, cutoff));
+    await pool.query('GRANT USAGE ON SCHEMA auth TO authenticated');
     await pool.query(`CREATE OR REPLACE FUNCTION public.has_restaurant_role(UUID, public.member_role[])
       RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';`);
     await pool.query(fs.readFileSync(path.resolve(import.meta.dirname, '../../supabase/migrations/00018_staff_attendance.sql'), 'utf8'));
@@ -96,4 +99,27 @@ describe.skipIf(!url)('Attendance RPC PostgreSQL concurrency', () => {
       expect(row.breaks[0].endedAt).toBeNull();
     }
   }, 15000);
+  it('denies ambiguous direct reads for a user with two active restaurants', async () => {
+    const otherRestaurant = '44444444-4444-4444-8444-444444444444';
+    const otherMember = '55555555-5555-4555-8555-555555555555';
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("INSERT INTO public.restaurants(id, slug, name, address, phone) VALUES ($1, 'attendance-other', 'Other restaurant', 'Test street', '+910000000001')", [otherRestaurant]);
+      await client.query("INSERT INTO public.restaurant_members(id, restaurant_id, user_id, role, status) VALUES ($1,$2,$3,'WAITER','ACTIVE')", [otherMember, otherRestaurant, user]);
+      await client.query('INSERT INTO public.staff_attendance(restaurant_id,member_id,user_id) VALUES ($1,$2,$3)', [otherRestaurant, otherMember, user]);
+      await client.query('SET LOCAL ROLE authenticated');
+      await client.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [user]);
+      expect((await client.query('SELECT restaurant_id FROM public.staff_attendance')).rows).toEqual([]);
+      await client.query('RESET ROLE');
+      await client.query('DELETE FROM public.staff_attendance WHERE member_id=$1', [otherMember]);
+      await client.query('DELETE FROM public.restaurant_members WHERE id=$1', [otherMember]);
+      await client.query('SET LOCAL ROLE authenticated');
+      expect((await client.query('SELECT restaurant_id FROM public.staff_attendance')).rows).toEqual([{ restaurant_id: restaurant }]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
 });
