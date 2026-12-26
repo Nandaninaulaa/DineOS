@@ -10,6 +10,7 @@ export interface ReplenishmentInventory {
   ingredientId: string;
   currentQuantity: number | string;
   lowStockThreshold: number | string | null;
+  expiredQuantity?: number | string;
 }
 
 export interface ReplenishmentSupplier {
@@ -75,7 +76,7 @@ export function buildReplenishmentSuggestions(input: {
   return input.ingredients.flatMap((ingredient) => {
     const stock = inventoryByIngredient.get(ingredient.id);
     if (!stock || stock.lowStockThreshold === null) return [];
-    const currentQuantity = Number(stock.currentQuantity);
+    // Expired batch stock is included in the inventory balance but cannot be reordered against as usable stock.\n    const currentQuantity = Math.max(0, Number(stock.currentQuantity) - Number(stock.expiredQuantity ?? 0));
     const reorderThreshold = Number(stock.lowStockThreshold);
     if (
       !Number.isFinite(currentQuantity) ||
