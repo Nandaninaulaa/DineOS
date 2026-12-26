@@ -42,6 +42,20 @@ describe('nextRunAfter', () => {
     expect(next.toISOString()).toBe('2026-12-28T03:30:00.000Z');
   });
 
+  it('keeps a monthly schedule in the current month when its day is still ahead', () => {
+    const next = nextRunAfter(new Date('2026-12-10T02:30:00.000Z'), {
+      frequency: 'MONTHLY', send_time: '09:00:00', weekday: null, month_day: 15, timezone: 'Asia/Kolkata',
+    });
+    expect(next.toISOString()).toBe('2026-12-15T03:30:00.000Z');
+  });
+
+  it('moves a monthly schedule to the next month after its send time has passed', () => {
+    const next = nextRunAfter(new Date('2026-12-15T04:00:00.000Z'), {
+      frequency: 'MONTHLY', send_time: '09:00:00', weekday: null, month_day: 15, timezone: 'Asia/Kolkata',
+    });
+    expect(next.toISOString()).toBe('2027-01-15T03:30:00.000Z');
+  });
+
   it('moves monthly schedules to the next month when the configured day has passed', () => {
     const next = nextRunAfter(new Date('2026-12-26T00:00:00.000Z'), {
       frequency: 'MONTHLY', send_time: '09:00:00', weekday: null, month_day: 15, timezone: 'Asia/Kolkata',
