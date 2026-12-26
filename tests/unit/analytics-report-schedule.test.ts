@@ -49,6 +49,13 @@ describe('nextRunAfter', () => {
     expect(next.toISOString()).toBe('2027-01-15T03:30:00.000Z');
   });
 
+  it('moves a nonexistent spring-forward wall time to the first valid local minute', () => {
+    const next = nextRunAfter(new Date('2026-03-07T08:00:00.000Z'), {
+      frequency: 'DAILY', send_time: '02:30:00', weekday: null, month_day: null, timezone: 'America/New_York',
+    });
+    expect(next.toISOString()).toBe('2026-03-08T07:00:00.000Z');
+  });
+
   it('uses the correct UTC offset after a daylight-saving transition', () => {
     const next = nextRunAfter(new Date('2026-03-07T16:00:00.000Z'), {
       frequency: 'DAILY', send_time: '09:00:00', weekday: null, month_day: null, timezone: 'America/New_York',
