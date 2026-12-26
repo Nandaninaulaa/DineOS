@@ -3,9 +3,9 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-describe('menu cost target migration 00020', () => {
+describe('menu cost target migration 00021', () => {
   let db: PGlite;
-  const migration = fs.readFileSync(path.resolve(import.meta.dirname, '../../supabase/migrations/00020_menu_cost_target.sql'), 'utf8');
+  const migration = fs.readFileSync(path.resolve(import.meta.dirname, '../../supabase/migrations/00021_menu_cost_target.sql'), 'utf8');
   beforeAll(async () => {
     db = new PGlite();
     await db.exec(`CREATE TABLE public.restaurants (id integer PRIMARY KEY);
