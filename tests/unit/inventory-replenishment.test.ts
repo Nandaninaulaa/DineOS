@@ -42,6 +42,19 @@ describe('replenishment suggestions', () => {
     });
   });
 
+  it('uses current usable stock after excluding expired batch quantities', () => {
+    const [suggestion] = buildReplenishmentSuggestions({
+      ingredients: [ingredient],
+      inventory: [{ ...stock, currentQuantity: 6, expiredQuantity: 2 }],
+      suppliers,
+      openOrderLines: [],
+      usage: [],
+    });
+
+    expect(suggestion.currentQuantity).toBe(4);
+    expect(suggestion.suggestedQuantity).toBe(6);
+  });
+
   it('does not subtract an open PO line with an incompatible unit', () => {
     const [suggestion] = buildReplenishmentSuggestions({
       ingredients: [ingredient],
