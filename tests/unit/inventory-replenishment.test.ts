@@ -122,7 +122,7 @@ describe('replenishment suggestions', () => {
   });
 
   it('only resolves an explicitly recorded supplier name and never guesses a supplier', () => {
-    const [matched, unmatched] = buildReplenishmentSuggestions({
+    const suggestions = buildReplenishmentSuggestions({
       ingredients: [
         ingredient,
         { ...ingredient, id: 'ingredient-b', name: 'Butter', supplier: null },
@@ -133,8 +133,11 @@ describe('replenishment suggestions', () => {
       usage: [],
     });
 
-    expect(matched.supplierId).toBe('supplier-a');
-    expect(unmatched.supplierId).toBeNull();
+    const matched = suggestions.find((row) => row.ingredientId === 'ingredient-a');
+    const unmatched = suggestions.find((row) => row.ingredientId === 'ingredient-b');
+
+    expect(matched?.supplierId).toBe('supplier-a');
+    expect(unmatched?.supplierId).toBeNull();
   });
 
   it('keeps results tenant-scoped to the ingredient rows supplied by the tenant query', () => {
