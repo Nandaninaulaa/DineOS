@@ -130,6 +130,9 @@ export default function AdminAnalyticsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <a href="/admin/analytics/reports" className="rounded-lg border border-[#171717]/10 bg-white px-3 py-1.5 text-xs font-medium text-[#171717]">
+            Schedule email reports
+          </a>
           <button
             type="button"
             onClick={exportCsv}
