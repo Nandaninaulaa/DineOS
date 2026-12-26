@@ -29,7 +29,7 @@ beforeAll(async () => {
     CREATE UNIQUE INDEX one_session ON table_sessions(table_id) WHERE status = 'ACTIVE';
   `);
   await db.exec(await readFile('supabase/migrations/00008_reservations_waitlist.sql', 'utf8'));
-  await db.exec(await readFile('supabase/migrations/00023_waitlist_seating_guidance.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/00024_waitlist_seating_guidance.sql', 'utf8'));
   await db.query('INSERT INTO restaurants VALUES ($1, $2, $3), ($4, $2, $3)',
     [restaurant, 'Asia/Kolkata', JSON.stringify(hours), other]);
   await db.query('INSERT INTO restaurant_tables VALUES ($1, $2, 4, true), ($3, $4, 8, true)',
