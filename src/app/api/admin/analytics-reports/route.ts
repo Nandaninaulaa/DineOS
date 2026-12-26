@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireRestaurantAccess } from '@/lib/auth/session';
+import { requireAuth, requireRestaurantAccess } from '@/lib/auth/session';
+import { DomainError } from '@/lib/errors';
 import { jsonError } from '@/lib/http/responses';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
 import { listReportRecipients, listReportSchedules, saveReportSchedule } from '@/services/analytics-reports';
@@ -18,6 +19,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.ANALYTICS_VIEW);
+    const user = await requireAuth();
+    if (!user.emailConfirmedAt) throw new DomainError('Verify your account email before managing scheduled reports.', 403);
     const body = await request.json() as { id?: string };
     const schedule = await saveReportSchedule(actor.restaurantId, actor.userId, body, body.id);
     return NextResponse.json({ schedule }, { status: body.id ? 200 : 201 });
