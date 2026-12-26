@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { clearActiveRestaurantCookie } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapList, unwrapMaybe } from '@/lib/db';
 import { getClientIp, jsonError } from '@/lib/http/responses';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { createServerClient } from '@/lib/supabase/server';
 import { verifyStaffPinLogin } from '@/services/auth';
 import type { DbProfileRow, DbRestaurantMemberRow, DbRestaurantRow } from '@/types/database';
@@ -16,12 +16,12 @@ export async function GET(request: Request) {
     }
 
     const ip = getClientIp(request);
-    const rl = await checkRateLimit(`pin-roster:${slug}:${ip || 'local'}`, {
-      limit: 30,
-      windowSeconds: 300,
-    });
+    const rl = await checkRateLimit(
+      `pin-roster:${slug}:${ip || 'local'}`,
+      RATE_LIMIT_POLICIES.pinRoster
+    );
     if (!rl.allowed) {
-      return NextResponse.json({ error: 'Too many requests. Please wait.' }, { status: 429 });
+      return rateLimitResponse(rl, 'Too many requests. Please wait.');
     }
 
     const db = requireSupabaseDb();

@@ -4,7 +4,7 @@ import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db
 import { DomainError } from '@/lib/errors';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
 import { hashToken } from '@/lib/security/crypto';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES } from '@/lib/security/rate-limit';
 import {
   mapCustomization,
   mapMenuItem,
@@ -77,12 +77,17 @@ export async function placeCustomerOrder(
   ipAddress?: string | null,
   headerIdempotencyKey?: string | null
 ): Promise<PlaceCustomerOrderResult> {
-  const rl = await checkRateLimit(`place-order:${dining.tableSessionId}:${ipAddress || 'local'}`, {
-    limit: 20,
-    windowSeconds: 300,
-  });
+  const rl = await checkRateLimit(
+    `place-order:${dining.tableSessionId}:${ipAddress || 'local'}`,
+    RATE_LIMIT_POLICIES.placeOrder
+  );
   if (!rl.allowed) {
-    throw new DomainError('Too many orders placed in a short window. Please wait a moment.', 429);
+    throw new DomainError(
+      rl.unavailable
+        ? 'Order rate-limiting service is temporarily unavailable. Please try again shortly.'
+        : 'Too many orders placed in a short window. Please wait a moment.',
+      rl.unavailable ? 503 : 429
+    );
   }
 
   const parsed = placeOrderSchema.safeParse(rawInput);

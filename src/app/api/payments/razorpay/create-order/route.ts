@@ -4,7 +4,8 @@ import {
   getDiningContextCookie,
   resolveActorContext,
 } from '@/lib/auth/session';
-import { jsonError } from '@/lib/http/responses';
+import { getClientIp, jsonError } from '@/lib/http/responses';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { createRazorpayCheckoutOrder } from '@/services/payments';
 import { getValidatedDiningContext } from '@/services/tables';
 
@@ -16,6 +17,16 @@ export async function POST(request: Request) {
       getValidatedDiningContext().catch(() => null),
       getDiningContextCookie(),
     ]);
+
+    const ip = getClientIp(request);
+    const scopeId = actor?.userId ?? dining?.session.id ?? ip ?? 'local';
+    const rl = await checkRateLimit(
+      `pay-create:${scopeId}:${ip || 'local'}`,
+      RATE_LIMIT_POLICIES.paymentCreateOrder
+    );
+    if (!rl.allowed) {
+      return rateLimitResponse(rl, 'Too many payment requests. Please wait and try again.');
+    }
 
     const body = await request.json();
     const result = await createRazorpayCheckoutOrder(body, {

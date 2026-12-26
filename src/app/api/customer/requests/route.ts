@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getClientIp, jsonError } from '@/lib/http/responses';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { customerRequestSchema } from '@/lib/validations/schemas';
 import { createOrTouchAlert, listSessionRequests } from '@/services/alerts';
 import { buildAlertDedupeKey } from '@/services/orders/logic';
@@ -30,15 +30,12 @@ export async function POST(request: Request) {
     }
 
     const ip = getClientIp(request);
-    const rl = await checkRateLimit(`cust-req:${dining.session.id}:${ip || 'local'}`, {
-      limit: 12,
-      windowSeconds: 300,
-    });
+    const rl = await checkRateLimit(
+      `cust-req:${dining.session.id}:${ip || 'local'}`,
+      RATE_LIMIT_POLICIES.customerRequest
+    );
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Request already sent recently. Floor staff is on the way.' },
-        { status: 429 }
-      );
+      return rateLimitResponse(rl, 'Request already sent recently. Floor staff is on the way.');
     }
 
     const body = await request.json();

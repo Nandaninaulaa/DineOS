@@ -4,7 +4,8 @@ import {
   getDiningContextCookie,
   resolveActorContext,
 } from '@/lib/auth/session';
-import { jsonError } from '@/lib/http/responses';
+import { getClientIp, jsonError } from '@/lib/http/responses';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { verifyAndCaptureRazorpayPayment } from '@/services/payments';
 import { getValidatedDiningContext } from '@/services/tables';
 
@@ -16,6 +17,16 @@ export async function POST(request: Request) {
       getValidatedDiningContext().catch(() => null),
       getDiningContextCookie(),
     ]);
+
+    const ip = getClientIp(request);
+    const scopeId = actor?.userId ?? dining?.session.id ?? ip ?? 'local';
+    const rl = await checkRateLimit(
+      `pay-verify:${scopeId}:${ip || 'local'}`,
+      RATE_LIMIT_POLICIES.paymentVerify
+    );
+    if (!rl.allowed) {
+      return rateLimitResponse(rl, 'Too many payment verification requests. Please wait.');
+    }
 
     const body = await request.json();
     const result = await verifyAndCaptureRazorpayPayment(body, {
