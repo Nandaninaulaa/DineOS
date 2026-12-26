@@ -49,8 +49,48 @@ jobs:
       - name: Production build
         run: npm run build
 
+  station-concurrency:
+    name: Station PostgreSQL concurrency and cancellation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dineos
+          POSTGRES_PASSWORD: dineos
+          POSTGRES_DB: dineos_station_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STATION_TEST_DATABASE_URL: postgres://dineos:dineos@localhost:5432/dineos_station_test
+      STATION_TEST_DATABASE_ALLOW_SETUP: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Execute PostgreSQL station race tests without skips
+        run: |
+          test -n "$STATION_TEST_DATABASE_URL"
+          npx vitest run tests/integration/preparation-station-postgres.test.ts --reporter=verbose --reporter=json --outputFile.json=station-results.json
+          node -e 'const r=require("./station-results.json");if(r.numTotalTests!==3||r.numPassedTests!==3||r.numPendingTests!==0||r.numFailedTests!==0)throw new Error("Expected all three station PostgreSQL race tests to pass without skips");'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-postgres-race-results
+          path: station-results.json
+          if-no-files-found: warn
+
   attendance-concurrency:
-    name: Attendance PostgreSQL concurrency
+    name: Attendance PostgreSQL concurrency and correction integrity
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -77,15 +117,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Execute all attendance concurrency scenarios
+      - name: Execute attendance PostgreSQL tests without skips
         run: |
           test -n "$ATTENDANCE_TEST_DATABASE_URL"
           npx vitest run tests/integration/staff-attendance-concurrency.test.ts --reporter=verbose --reporter=json --outputFile.json=attendance-results.json
-          node -e 'const r = require("./attendance-results.json"); if (r.numTotalTests !== 4 || r.numPassedTests !== 4 || r.numPendingTests !== 0 || r.numFailedTests !== 0) throw new Error("Expected all four attendance integration tests to pass without skips");'
-      - name: Upload attendance test results
+          node -e 'const r=require("./attendance-results.json");if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests!==0||r.numFailedTests!==0)throw new Error("Expected all six attendance PostgreSQL tests to pass without skips");'
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: attendance-concurrency-results
+          name: attendance-postgres-results
           path: attendance-results.json
           if-no-files-found: warn
