@@ -136,11 +136,12 @@ export function ReservationsWorkspace() {
   const available = tables.filter(t => t.isActive && t.capacity >= Number(form?.partySize || 1));
   const scheduledBookings = bookings.filter(b => !(b.kind === 'WAITLIST' && b.status === 'WAITING'));
   const describeEstimate = (estimate: WaitEstimate) => {
-    if (estimate.status === 'NO_COMPATIBLE_TABLE') return 'No suitable active table — estimate unavailable';
-    if (estimate.status === 'INSUFFICIENT_HISTORY') {
-      return 'Insufficient reliable seating history — estimate unavailable';
+    if (estimate.status === 'ESTIMATED') {
+      return `Approximately ${estimate.minMinutes}–${estimate.maxMinutes} min · advisory only`;
     }
-    return `Approximately ${estimate.minMinutes}–${estimate.maxMinutes} min · advisory only`;
+    return estimate.status === 'NO_COMPATIBLE_TABLE'
+      ? 'No suitable active table — estimate unavailable'
+      : 'Insufficient reliable seating history — estimate unavailable';
   };
 
   return (
