@@ -5,7 +5,11 @@ import { requireAuth, requireRestaurantAccess } from '@/lib/auth/session';
 import { saveReportSchedule, mutateReportSchedule } from '@/services/analytics-reports';
 import { DomainError } from '@/lib/errors';
 
-vi.mock('@/lib/auth/session', () => ({ requireAuth: vi.fn(), requireRestaurantAccess: vi.fn() }));
+vi.mock('@/lib/auth/session', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/auth/session')>(),
+  requireAuth: vi.fn(),
+  requireRestaurantAccess: vi.fn(),
+}));
 vi.mock('@/services/analytics-reports', () => ({ saveReportSchedule: vi.fn(), mutateReportSchedule: vi.fn(), listReportRecipients: vi.fn(), listReportSchedules: vi.fn() }));
 const id = 'a8f25d0a-6c86-4b25-a9e8-19f6b6a1c7a1';
 const request = (body: object) => new Request('http://localhost/api/admin/analytics-reports', { method: 'POST', body: JSON.stringify(body) });
