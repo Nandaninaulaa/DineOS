@@ -46,9 +46,9 @@ function mapAttendance(row: AttendanceRow) {
   };
 }
 
-export async function listAttendance(actor: ActiveMembershipContext) {
+export async function listAttendance(actor: ActiveMembershipContext, scope: 'self' | 'restaurant' = 'self') {
   const db = requireSupabaseDb();
-  const isManager = canReviewAttendance(actor.role);
+  const isManager = scope === 'restaurant' && canReviewAttendance(actor.role);
   const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
   let query = db.from('staff_attendance').select('*')
     .eq('restaurant_id', actor.restaurantId)
@@ -57,7 +57,7 @@ export async function listAttendance(actor: ActiveMembershipContext) {
   if (!isManager) query = query.eq('member_id', actor.memberId);
 
   const rows = unwrapList(await query.returns<AttendanceRow[]>(), 'listStaffAttendance')
-    .filter((row) => canAccessAttendance(actor.role, actor.restaurantId, actor.memberId, row));
+    .filter((row) => canAccessAttendance(actor.role, actor.restaurantId, actor.memberId, row) && (isManager || row.member_id === actor.memberId));
   const memberIds = Array.from(new Set(rows.map((row) => row.member_id)));
   const members = memberIds.length
     ? unwrapList(await db.from('restaurant_members')
