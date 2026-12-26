@@ -52,7 +52,7 @@ async function waste(client:Client,ingredientId:string,lotId:string,quantity:num
     [fx.restaurantId,ingredientId,lotId,fx.userId,fx.memberId,quantity,'SPOILAGE','Race test']);
 }
 async function purchase(client:Client,poId:string|null,action:string,data:unknown){
-  const {rows}=await client.query<{result:{id:string;status:string}>}>(
+  const {rows}=await client.query<{result:{id:string;status:string}}>(
     'SELECT rpc_purchase_order($1,$2,$3,$4,$5,$6::jsonb) AS result',
     [fx.restaurantId,fx.userId,fx.memberId,poId,action,JSON.stringify(data)]);
   return rows[0].result;
