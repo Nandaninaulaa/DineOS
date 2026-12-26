@@ -265,6 +265,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
         throw new Error('RECIPIENT_UNVERIFIED');
       }
       if (restaurant.error || !restaurant.data) throw new Error('RESTAURANT_UNAVAILABLE');
+      const restaurantInfo = restaurant.data;
       const localRunDate = localDateString(new Date(scheduledFor), schedule.timezone);
       const toDate = addLocalDays(localRunDate, -1);
       const fromDate = addLocalDays(toDate, -(schedule.period_days - 1));
@@ -275,7 +276,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
       });
       const metrics: Array<{ label: string; value: string }> = [];
       if (schedule.report_types.includes('OVERVIEW') || schedule.report_types.includes('REVENUE')) {
-        metrics.push({ label: 'Verified revenue (after refunds)', value: money(analytics.verifiedRevenuePaise, restaurant.data.currency || 'INR') });
+        metrics.push({ label: 'Verified revenue (after refunds)', value: money(analytics.verifiedRevenuePaise, restaurantInfo.currency || 'INR') });
       }
       if (schedule.report_types.includes('OVERVIEW') || schedule.report_types.includes('ORDERS')) {
         metrics.push({ label: 'Orders', value: String(analytics.totalOrders) });
@@ -292,7 +293,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
           metrics.push({ label: `Popular item ${index + 1}: ${item.name}`, value: `${item.quantity} sold · ${money(item.revenuePaise, restaurant.data.currency || 'INR')}` }));
       }
       const result = await sendAnalyticsReportEmail({
-        to: email, restaurantName: restaurant.data.name,
+        to: email, restaurantName: restaurantInfo.name,
         periodLabel: `${fromDate} to ${toDate} (${schedule.timezone})`,
         reportTitle: 'Scheduled analytics report', metrics,
       });
