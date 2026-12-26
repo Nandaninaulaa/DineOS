@@ -10,7 +10,9 @@ const HISTORY_DAYS = 30;
 
 export async function listReplenishmentSuggestions(restaurantId: string) {
   const db = requireSupabaseDb();
-  const since = new Date(Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString();\n  const batchSummary = await listIngredientBatches(restaurantId);\n  const expiredByIngredient = new Map(batchSummary.groups.map((group) => [group.ingredientId, group.expiredQuantity]));
+  const since = new Date(Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const batchSummary = await listIngredientBatches(restaurantId);
+  const expiredByIngredient = new Map(batchSummary.groups.map((group) => [group.ingredientId, group.expiredQuantity]));
 
   const [ingredients, inventory, suppliers, openOrders, orderLines, recipes, recipeIngredients, recentOrders] =
     await Promise.all([
