@@ -38,6 +38,7 @@ export interface ReplenishmentSuggestion {
   unit: string;
   supplierName: string | null;
   supplierId: string | null;
+  supplierMatchAmbiguous: boolean;
   currentQuantity: number;
   reorderThreshold: number;
   targetQuantity: number;
@@ -69,9 +70,14 @@ export function buildReplenishmentSuggestions(input: {
   const historyDays = input.historyDays ?? 30;
   const minimumUsageOrders = input.minimumUsageOrders ?? 3;
   const inventoryByIngredient = new Map(input.inventory.map((row) => [row.ingredientId, row]));
-  const supplierByName = new Map(
-    input.suppliers.map((supplier) => [supplier.name.trim().toLocaleLowerCase(), supplier])
-  );
+  const supplierByName = new Map<string, ReplenishmentSupplier[]>();
+  for (const supplier of input.suppliers) {
+    const name = supplier.name.trim().toLocaleLowerCase();
+    if (!name) continue;
+    const matches = supplierByName.get(name) ?? [];
+    matches.push(supplier);
+    supplierByName.set(name, matches);
+  }
 
   return input.ingredients.flatMap((ingredient) => {
     const stock = inventoryByIngredient.get(ingredient.id);
@@ -116,9 +122,8 @@ export function buildReplenishmentSuggestions(input: {
     const suggestedQuantity = roundQuantity(
       Math.max(0, targetQuantity - currentQuantity - openOrderQuantity)
     );
-    const supplier = ingredient.supplier
-      ? supplierByName.get(ingredient.supplier.trim().toLocaleLowerCase())
-      : undefined;
+    const matches = supplierByName.get(ingredient.supplier?.trim().toLocaleLowerCase() ?? '') ?? [];
+    const supplier = matches.length === 1 ? matches[0] : undefined;
 
     return [{
       ingredientId: ingredient.id,
@@ -126,6 +131,7 @@ export function buildReplenishmentSuggestions(input: {
       unit: ingredient.unit,
       supplierName: supplier?.name ?? ingredient.supplier,
       supplierId: supplier?.id ?? null,
+      supplierMatchAmbiguous: matches.length > 1,
       currentQuantity: roundQuantity(currentQuantity),
       reorderThreshold: roundQuantity(reorderThreshold),
       targetQuantity,
@@ -148,4 +154,16 @@ export function calculateReplenishmentQuantity(
 ): number {
   if (![targetQuantity, currentQuantity, openOrderQuantity].every(Number.isFinite)) return 0;
   return roundQuantity(Math.max(0, targetQuantity - currentQuantity - openOrderQuantity));
+}
+
+/** Report each confirmed group immediately, so a partial failure leaves only pending groups. */
+export async function createReplenishmentDrafts<T>(
+  groups: ReadonlyMap<string, T[]>,
+  create: (supplierId: string, items: T[]) => Promise<void>,
+  onCreated: (supplierId: string, items: T[]) => void
+): Promise<void> {
+  for (const [supplierId, items] of groups) {
+    await create(supplierId, items);
+    onCreated(supplierId, items);
+  }
 }
