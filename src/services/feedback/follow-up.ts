@@ -115,17 +115,20 @@ export async function updateFeedbackFollowUp(actor: {
 
   let followUp = unwrapMaybe(await db.from('feedback_follow_ups').select('*')
     .eq('restaurant_id', actor.restaurantId).eq('feedback_id', feedbackId).maybeSingle(), 'findFollowUp');
+  let wasCreated = false;
   if (!followUp) {
     followUp = unwrapData(await db.from('feedback_follow_ups').insert({
       restaurant_id: actor.restaurantId, feedback_id: feedbackId, created_by_member_id: actor.memberId,
     }).select('*').single(), 'createFollowUp');
+    wasCreated = true;
   }
   // Keep the value narrowed for all subsequent audit and update operations.
   if (!followUp) throw new DomainError('Unable to create feedback follow-up.', 500);
-
-  if (followUp.created_by_member_id === actor.memberId && followUp.status === 'OPEN') {
-    // Creation is audited only when this request actually inserted the row.
-    // The existing-row path is intentionally left untouched.
+  if (wasCreated) {
+    unwrapData(await db.from('feedback_follow_up_events').insert({
+      restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
+      event_type: 'CREATED', to_value: 'OPEN',
+    }).select('id').single(), 'auditFollowUpCreate');
   }
 
   if (input.assigneeMemberId !== undefined) {
