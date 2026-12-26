@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, BellRing, CheckCircle2, Clock, Receipt, XCircle } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primitives';
+import { useCart, type CartItem } from '@/contexts/CartContext';
 import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
@@ -55,6 +56,10 @@ export default function CustomerOrderDetailPage() {
   const params = useParams<{ orderId: string }>();
   const orderId = params?.orderId || '';
   const { toast } = useToast();
+  const router = useRouter();
+  const cart = useCart();
+  const [reordering, setReordering] = useState(false);
+  const [preview, setPreview] = useState<{items: Omit<CartItem,'id'>[]; warnings: string[]; sessionId: string} | null>(null);
   const { t } = useLocale();
 
   const [loading, setLoading] = useState(true);
@@ -118,6 +123,19 @@ if (sequence === requestSequence.current) {
     pollIntervalMs: 6000,
     onChange: loadDetail,
   });
+
+  const handleReorder = async () => {
+    setReordering(true);
+    setPreview(null);
+    try {
+      const response = await fetch(`/api/customer/orders/${encodeURIComponent(orderId)}/reorder`, {method:'POST'});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Reorder unavailable');
+      setPreview(data);
+    } catch (error) {
+      toast({title: error instanceof Error ? error.message : 'Reorder unavailable',kind:'error'});
+    } finally { setReordering(false); }
+  };
 
   const handleCancelOrder = async () => {
     if (!order) return;
@@ -252,6 +270,28 @@ if (sequence === requestSequence.current) {
     </p>
   </Card>
 )}
+      {order.status === 'COMPLETED' && (
+        <Card className="space-y-3 p-4">
+          <Button loading={reordering} onClick={handleReorder}>Reorder</Button>
+          {preview && (
+            <div className="space-y-2" aria-live="polite">
+              {preview.warnings.map((warning,index) => <p key={index} className="text-sm text-amber-800">{warning}</p>)}
+              {preview.items.map((item,index) => <p key={index} className="text-sm">{item.quantity} × {item.menuItem.name} · {formatINR((item.menuItem.pricePaise + item.customizations.reduce((sum,c)=>sum+c.priceDeltaPaise,0))*item.quantity)}</p>)}
+              {preview.items.length === 0 ? <p>No items can currently be reordered.</p> : (
+                <Button onClick={() => {
+                  if (cart.sessionScopeKey !== preview.sessionId) {
+                    toast({title:'Open the current dining menu before reordering.',kind:'error'});
+                    return;
+                  }
+                  if (cart.items.length && !window.confirm('Replace your current cart with these items?')) return;
+                  cart.replaceItems(preview.items);
+                  router.push('/customer/cart');
+                }}>Review rebuilt cart</Button>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
       {/* Live Status Stepper */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between gap-2" aria-live="polite">
