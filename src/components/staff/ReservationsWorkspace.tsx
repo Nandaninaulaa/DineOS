@@ -6,11 +6,18 @@ import { useToast } from '@/components/ui/Toast';
 import {
   bookingStatuses, restaurantLocalInput, type BookingKind, type BookingStatus,
 } from '@/services/reservations/logic';
+import { waitingMinutes, type WaitEstimate } from '@/services/reservations/waitlist-logic';
 
 type Booking = {
   id: string; kind: BookingKind; status: BookingStatus; guestName: string;
   contact: string | null; notes: string | null; partySize: number; tableId: string | null;
   startsAt: string; durationMinutes: number;
+};
+type WaitlistEntry = Booking & {
+  position: number;
+  notifiedAt: string | null;
+  currentWaitMinutes: number;
+  estimatedWait: WaitEstimate;
 };
 type Table = { id: string; tableNumber: string; capacity: number; isActive: boolean };
 type Form = {
@@ -28,6 +35,8 @@ export function ReservationsWorkspace() {
   const [status, setStatus] = useState('');
   const [zone, setZone] = useState('UTC');
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [queue, setQueue] = useState<WaitlistEntry[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [tables, setTables] = useState<Table[]>([]);
   const [form, setForm] = useState<Form | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -43,15 +52,21 @@ export function ReservationsWorkspace() {
       const params = new URLSearchParams();
       if (date) params.set('date', date);
       if (status) params.set('status', status);
-      const [report, floor] = await Promise.all([
+      const [report, floor, waitlist] = await Promise.all([
         fetch('/api/staff/bookings?' + params, { cache: 'no-store' }),
         fetch('/api/tables', { cache: 'no-store' }),
+        fetch('/api/staff/waitlist', { cache: 'no-store' }),
       ]);
       const data = await report.json();
       const tableData = await floor.json();
-      if (!report.ok || !floor.ok) throw new Error(data.error || tableData.error || 'Unable to load schedule.');
+      const waitlistData = await waitlist.json();
+      if (!report.ok || !floor.ok || !waitlist.ok) {
+        throw new Error(data.error || tableData.error || waitlistData.error || 'Unable to load schedule.');
+      }
       setZone(data.timezone);
       setBookings(data.bookings);
+      setQueue(waitlistData.queue ?? []);
+      setNowMs(Date.now());
       setTables(tableData.tables);
       if (!date) setDate(data.date);
       setLoadError('');
@@ -65,6 +80,15 @@ export function ReservationsWorkspace() {
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(timer);
+  }, [load]);
+  // Queue counts stay current when another staff member seats or cancels a
+  // party; elapsed minutes refresh on the client between server fetches.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+      void load();
+    }, 30000);
+    return () => clearInterval(interval);
   }, [load]);
 
   async function send(url: string, method: string, body: unknown) {
@@ -110,6 +134,15 @@ export function ReservationsWorkspace() {
   }
   const tableName = (id: string | null) => tables.find(t => t.id === id)?.tableNumber || 'Unassigned';
   const available = tables.filter(t => t.isActive && t.capacity >= Number(form?.partySize || 1));
+  const scheduledBookings = bookings.filter(b => !(b.kind === 'WAITLIST' && b.status === 'WAITING'));
+  const describeEstimate = (estimate: WaitEstimate) => {
+    if (estimate.status === 'ESTIMATED') {
+      return `Approximately ${estimate.minMinutes}–${estimate.maxMinutes} min · advisory only`;
+    }
+    return estimate.status === 'NO_COMPATIBLE_TABLE'
+      ? 'No suitable active table — estimate unavailable'
+      : 'Insufficient reliable seating history — estimate unavailable';
+  };
 
   return (
     <div className="space-y-5">
@@ -127,10 +160,52 @@ export function ReservationsWorkspace() {
           {bookingStatuses.map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
         </Select>
       </Card>
+      <section aria-label="Live waitlist" className="space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold">Live walk-in queue ({queue.length})</h2>
+          <p className="text-xs text-neutral-600">
+            Arrival order · {zone} · Positions and wait ranges are guidance, not table reservations.
+          </p>
+        </div>
+        {!loadError && !loading && queue.length === 0 &&
+          <Card className="p-4 text-sm text-neutral-600">No parties currently waiting.</Card>}
+        {!loadError && queue.map(entry => (
+          <Card key={entry.id} className="space-y-2 border-l-4 border-l-amber-500 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-base font-semibold">#{entry.position} · {entry.guestName} · {entry.partySize} guests</p>
+                <p className="text-sm text-neutral-700">
+                  Arrived {restaurantLocalInput(entry.startsAt, zone).replace('T', ' ')}
+                  {' · '}Waiting {waitingMinutes(entry.startsAt, nowMs)} min
+                </p>
+                <p className="text-sm font-medium text-amber-900" aria-label="Estimated seating wait">
+                  {describeEstimate(entry.estimatedWait)}
+                </p>
+                {entry.notifiedAt && <p className="text-xs text-emerald-700">
+                  Notified {restaurantLocalInput(entry.notifiedAt, zone).replace('T',' ')}
+                </p>}
+              </div>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">WAITING</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {!entry.notifiedAt && <Button size="sm" disabled={busy}
+                onClick={() => action(entry, 'NOTIFY')}>Mark notified</Button>}
+              <Button size="sm" variant="outline" disabled={busy}
+                onClick={() => { setSeating(entry); setSeatTable(''); }}>Seat</Button>
+              <Button size="sm" variant="outline" disabled={busy}
+                onClick={() => edit(entry)}>Edit</Button>
+              <Button size="sm" variant="outline" disabled={busy}
+                onClick={() => action(entry, 'NO_SHOW')}>No-show</Button>
+              <Button size="sm" variant="outline" disabled={busy}
+                onClick={() => action(entry, 'CANCEL')}>Cancel</Button>
+            </div>
+          </Card>
+        ))}
+      </section>
       {loadError ? <p role="alert">{loadError} <Button variant="outline" onClick={() => void load()}>Retry</Button></p>
         : loading ? <p>Loading schedule…</p>
-        : bookings.length === 0 ? <p className="text-neutral-600">No bookings for this date and status.</p>
-        : bookings.map(b => (
+        : scheduledBookings.length === 0 ? <p className="text-neutral-600">No other bookings for this date and status.</p>
+        : scheduledBookings.map(b => (
           <Card key={b.id} className="space-y-3 p-4">
             <div className="flex flex-wrap justify-between gap-2">
               <div>
