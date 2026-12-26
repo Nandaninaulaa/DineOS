@@ -145,7 +145,7 @@ CREATE FUNCTION public.internal_apply_inventory_batch_delta(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_batch public.inventory_batches%ROWTYPE;
   v_needed numeric(12,3); v_take numeric(12,3); v_new uuid; v_cost integer;
-  v_source text; v_expiry date; v_lot text;
+  v_source text; v_expiry date; v_lot text; v_today date; v_zone text;
 BEGIN
   IF p_delta=0 OR p_delta<>round(p_delta,3) THEN
     RAISE EXCEPTION 'RESTRO_ERR:400:Invalid batch movement quantity.';
@@ -181,15 +181,18 @@ BEGIN
     VALUES(p_restaurant,p_ingredient,p_movement,v_new,p_delta);
     RETURN;
   END IF;
+  SELECT timezone INTO v_zone FROM public.restaurants WHERE id=p_restaurant;
+  v_today:=(now() AT TIME ZONE coalesce(v_zone,'UTC'))::date;
   v_needed:=-p_delta;
   FOR v_batch IN
     SELECT * FROM public.inventory_batches
     WHERE restaurant_id=p_restaurant AND ingredient_id=p_ingredient
       AND remaining_quantity>0
-      AND (p_policy<>'ORDER' OR expires_on IS NULL OR expires_on>=CURRENT_DATE)
+      AND (p_policy<>'ORDER' OR expires_on IS NULL OR expires_on>=v_today)
+      AND ((p_context->>'batchId') IS NULL OR id=(p_context->>'batchId')::uuid)
     ORDER BY
       CASE WHEN p_policy='EXPIRY_WASTAGE' THEN
-        CASE WHEN expires_on<CURRENT_DATE THEN 0 ELSE 1 END ELSE 0 END,
+        CASE WHEN expires_on<v_today THEN 0 ELSE 1 END ELSE 0 END,
       expires_on ASC NULLS LAST,received_at ASC NULLS LAST,id
     FOR UPDATE
   LOOP
@@ -363,6 +366,12 @@ BEGIN
   ) RETURNING id INTO v_movement_id;
 
   v_receipt_context := NULLIF(current_setting('dineos.batch_receipt_context',true),'')::jsonb;
+  IF p_movement_type='WASTAGE' THEN
+    v_receipt_context := coalesce(
+      NULLIF(current_setting('dineos.batch_target_context',true),'')::jsonb,
+      v_receipt_context
+    );
+  END IF;
   PERFORM public.internal_apply_inventory_batch_delta(
     p_restaurant_id,v_ing.id,v_movement_id,v_signed_delta,
     CASE
@@ -728,3 +737,169 @@ BEGIN
   RETURN to_jsonb(po);
 END;
 $$;
+
+
+-- Explicit manager wastage on a selected batch; no expired-batch recipe override.
+CREATE FUNCTION public.rpc_waste_inventory_batch(
+  p_restaurant uuid,p_ingredient uuid,p_batch uuid,p_actor_user uuid,
+  p_actor_member uuid,p_qty numeric,p_reason text,p_notes text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_result jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.restaurant_members
+    WHERE restaurant_id=p_restaurant AND id=p_actor_member AND user_id=p_actor_user
+      AND status='ACTIVE' AND role::text IN ('OWNER','MANAGER')) THEN
+    RAISE EXCEPTION 'RESTRO_ERR:403:Inventory manager permission required.';
+  END IF;
+  IF p_qty<=0 OR p_qty<>round(p_qty,3) OR p_reason NOT IN (
+    'SPOILAGE','EXPIRY','DAMAGE','PREPARATION_ERROR','OTHER'
+  ) THEN
+    RAISE EXCEPTION 'RESTRO_ERR:400:Invalid batch wastage quantity or reason.';
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.inventory_batches WHERE id=p_batch
+    AND restaurant_id=p_restaurant AND ingredient_id=p_ingredient
+    AND remaining_quantity>=p_qty) THEN
+    RAISE EXCEPTION 'RESTRO_ERR:409:Selected batch has insufficient stock.';
+  END IF;
+  PERFORM set_config('dineos.batch_target_context',
+    jsonb_build_object('batchId',p_batch)::text,true);
+  SELECT public.rpc_adjust_inventory_stock_with_reason(
+    p_restaurant,p_ingredient,p_actor_user,p_actor_member,'WASTAGE',
+    p_qty,NULL,p_notes,NULL,p_reason
+  ) INTO v_result;
+  PERFORM set_config('dineos.batch_target_context','',true);
+  RETURN v_result;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rpc_waste_inventory_batch(
+  uuid,uuid,uuid,uuid,uuid,numeric,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_waste_inventory_batch(
+  uuid,uuid,uuid,uuid,uuid,numeric,text,text) TO service_role;
+
+-- Manager-requested reassignment of known opening stock to a documented lot.
+-- This is a zero-net aggregate movement: batch allocations are -qty/+qty.
+CREATE TABLE public.inventory_batch_reclassifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  ingredient_id uuid NOT NULL,
+  quantity numeric(12,3) NOT NULL CHECK(quantity>0),
+  lot_reference text CHECK(length(lot_reference)<=120),
+  received_at timestamptz,
+  expires_on date,
+  unit_cost_paise_snapshot integer CHECK(unit_cost_paise_snapshot>=0),
+  batch_id uuid NOT NULL REFERENCES public.inventory_batches(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(restaurant_id,request_id),
+  FOREIGN KEY(restaurant_id,ingredient_id)
+    REFERENCES public.ingredients(restaurant_id,id)
+);
+ALTER TABLE public.inventory_batch_reclassifications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.inventory_batch_reclassifications FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT ON public.inventory_batch_reclassifications TO service_role;
+
+CREATE FUNCTION public.rpc_assign_legacy_inventory_batch(
+  p_restaurant uuid,p_ingredient uuid,p_actor_user uuid,p_actor_member uuid,
+  p_request_id uuid,p_qty numeric,p_lot text,p_received_at timestamptz,
+  p_expires_on date,p_cost integer
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_prev public.inventory_batch_reclassifications%ROWTYPE;
+  v_inv public.inventory%ROWTYPE; v_batch public.inventory_batches%ROWTYPE;
+  v_remaining numeric(12,3); v_take numeric(12,3);
+  v_movement uuid; v_new public.inventory_batches%ROWTYPE;
+  v_lot text:=nullif(trim(p_lot),'');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.restaurant_members
+    WHERE restaurant_id=p_restaurant AND id=p_actor_member AND user_id=p_actor_user
+      AND status='ACTIVE' AND role::text IN ('OWNER','MANAGER')) THEN
+    RAISE EXCEPTION 'RESTRO_ERR:403:Inventory manager permission required.';
+  END IF;
+  IF p_request_id IS NULL OR p_qty<=0 OR p_qty<>round(p_qty,3)
+     OR length(coalesce(v_lot,''))>120 OR p_cost<0 OR p_cost IS NULL
+     OR p_received_at IS NULL THEN
+    RAISE EXCEPTION 'RESTRO_ERR:400:Valid lot quantity, receipt time and unit cost required.';
+  END IF;
+  SELECT * INTO v_inv FROM public.inventory WHERE restaurant_id=p_restaurant
+    AND ingredient_id=p_ingredient FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'RESTRO_ERR:404:Ingredient inventory not found.'; END IF;
+  SELECT * INTO v_prev FROM public.inventory_batch_reclassifications
+    WHERE restaurant_id=p_restaurant AND request_id=p_request_id;
+  IF FOUND THEN
+    IF v_prev.ingredient_id<>p_ingredient OR v_prev.quantity<>p_qty
+      OR v_prev.lot_reference IS DISTINCT FROM v_lot
+      OR v_prev.received_at IS DISTINCT FROM p_received_at
+      OR v_prev.expires_on IS DISTINCT FROM p_expires_on
+      OR v_prev.unit_cost_paise_snapshot<>p_cost THEN
+      RAISE EXCEPTION 'RESTRO_ERR:409:Assignment key reused with different batch details.';
+    END IF;
+    SELECT * INTO v_new FROM public.inventory_batches WHERE id=v_prev.batch_id;
+    RETURN to_jsonb(v_new);
+  END IF;
+  SELECT coalesce(sum(remaining_quantity),0) INTO v_remaining
+    FROM public.inventory_batches WHERE restaurant_id=p_restaurant
+      AND ingredient_id=p_ingredient AND source='LEGACY';
+  IF v_remaining<p_qty THEN
+    RAISE EXCEPTION 'RESTRO_ERR:409:Insufficient unassigned legacy stock.';
+  END IF;
+  INSERT INTO public.stock_movements(restaurant_id,ingredient_id,movement_type,
+    quantity_delta,balance_after,performed_by,idempotency_key,notes)
+  VALUES(p_restaurant,p_ingredient,'ADJUSTMENT',0,v_inv.current_quantity,
+    p_actor_user,'batch_reclassify:'||p_restaurant||':'||p_request_id,
+    'Allocate untracked opening stock to known batch')
+  RETURNING id INTO v_movement;
+  v_remaining:=p_qty;
+  FOR v_batch IN SELECT * FROM public.inventory_batches
+    WHERE restaurant_id=p_restaurant AND ingredient_id=p_ingredient
+      AND source='LEGACY' AND remaining_quantity>0
+    ORDER BY created_at,id FOR UPDATE
+  LOOP
+    v_take:=LEAST(v_remaining,v_batch.remaining_quantity);
+    UPDATE public.inventory_batches SET remaining_quantity=remaining_quantity-v_take,
+      updated_at=now() WHERE id=v_batch.id;
+    INSERT INTO public.stock_batch_allocations(restaurant_id,ingredient_id,movement_id,batch_id,quantity_delta)
+      VALUES(p_restaurant,p_ingredient,v_movement,v_batch.id,-v_take);
+    v_remaining:=v_remaining-v_take;
+    EXIT WHEN v_remaining=0;
+  END LOOP;
+  INSERT INTO public.inventory_batches(restaurant_id,ingredient_id,lot_reference,
+    received_quantity,remaining_quantity,received_at,expires_on,unit_cost_paise_snapshot,source)
+  VALUES(p_restaurant,p_ingredient,v_lot,p_qty,p_qty,p_received_at,p_expires_on,p_cost,'MANUAL')
+  RETURNING * INTO v_new;
+  INSERT INTO public.stock_batch_allocations(restaurant_id,ingredient_id,movement_id,batch_id,quantity_delta)
+    VALUES(p_restaurant,p_ingredient,v_movement,v_new.id,p_qty);
+  INSERT INTO public.inventory_batch_reclassifications(
+    restaurant_id,request_id,ingredient_id,quantity,lot_reference,received_at,
+    expires_on,unit_cost_paise_snapshot,batch_id)
+  VALUES(p_restaurant,p_request_id,p_ingredient,p_qty,v_lot,p_received_at,
+    p_expires_on,p_cost,v_new.id);
+  INSERT INTO public.staff_audit_logs(restaurant_id,actor_user_id,actor_member_id,
+    action,entity_type,entity_id,metadata)
+  VALUES(p_restaurant,p_actor_user,p_actor_member,'INVENTORY_BATCH_ASSIGNED',
+    'ingredient',p_ingredient::text,jsonb_build_object('batchId',v_new.id,
+      'quantity',p_qty,'requestId',p_request_id));
+  RETURN to_jsonb(v_new);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rpc_assign_legacy_inventory_batch(
+  uuid,uuid,uuid,uuid,uuid,numeric,text,timestamptz,date,integer)
+  FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_assign_legacy_inventory_batch(
+  uuid,uuid,uuid,uuid,uuid,numeric,text,timestamptz,date,integer) TO service_role;
+
+-- New movements must be completely traceable; historical rows are untouched.
+CREATE FUNCTION public.assert_new_movement_batch_allocation()
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE v_allocated numeric;
+BEGIN
+  SELECT coalesce(sum(quantity_delta),0) INTO v_allocated
+    FROM public.stock_batch_allocations WHERE movement_id=NEW.id
+      AND restaurant_id=NEW.restaurant_id AND ingredient_id=NEW.ingredient_id;
+  IF v_allocated IS DISTINCT FROM NEW.quantity_delta THEN
+    RAISE EXCEPTION 'RESTRO_ERR:409:Batch allocations do not reconcile with stock movement.';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER stock_batch_movement_reconcile
+ AFTER INSERT ON public.stock_movements DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION public.assert_new_movement_batch_allocation();
