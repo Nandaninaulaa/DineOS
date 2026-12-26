@@ -54,7 +54,7 @@ beforeAll(async () => {
     );
   `);
   await db.exec(await readFile('supabase/migrations/00010_staff_shift_scheduling.sql','utf8'));
-  await db.exec(await readFile('supabase/migrations/00022_staff_shift_swaps.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/00023_staff_shift_swaps.sql','utf8'));
   await db.query('INSERT INTO restaurants VALUES ($1,$3),($2,$3)',
     [restaurant,otherRestaurant,'UTC']);
   for (const [id,tenant,role] of [
