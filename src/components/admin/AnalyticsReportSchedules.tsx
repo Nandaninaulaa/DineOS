@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 type Recipient = { memberId: string; name: string; email: string; role: string };
 type Schedule = {
@@ -39,7 +39,7 @@ export function AnalyticsReportSchedules() {
   const toggleType = (type: string) => setReportTypes((current) =>
     current.includes(type) ? current.filter((item) => item !== type) : [...current, type]);
 
-  const createSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
+  const createSchedule = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError('');
