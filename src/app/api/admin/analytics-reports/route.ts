@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.ANALYTICS_VIEW);
     const user = await requireAuth();
-    if (!user.emailConfirmedAt) throw new DomainError('Verify your account email before managing scheduled reports.', 403);
+    if (actor.authMethod !== 'SUPABASE' || user.id !== actor.userId || !user.emailConfirmedAt) throw new DomainError('Sign in with the verified account that owns this restaurant membership to manage scheduled reports.', 403);
     const body = await request.json() as { id?: string };
     const schedule = await saveReportSchedule(actor.restaurantId, actor.userId, body, body.id);
     return NextResponse.json({ schedule }, { status: body.id ? 200 : 201 });
