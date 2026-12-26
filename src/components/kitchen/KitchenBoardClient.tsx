@@ -657,7 +657,9 @@ export function KitchenBoardClient({
 
                     {ticket.status === 'READY' && (
                       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-medium text-emerald-300">
-                        Waiting for floor staff to serve Table {ticket.tableNumber}
+                        {ticket.stationTicketId && ticket.orderStatus !== 'READY'
+                          ? 'Station finished · Waiting for other preparation stations'
+                          : `Waiting for floor staff to serve Table ${ticket.tableNumber}`}
                       </div>
                     )}
                   </div>

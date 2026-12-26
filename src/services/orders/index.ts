@@ -808,6 +808,7 @@ export async function listKitchenOrders(
       stationId:ticket.station_id,
       stationName:stationById.get(ticket.station_id)?.name ?? 'Station',
       orderId:row.id,
+      orderStatus:row.status,
     }];
   });
 

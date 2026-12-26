@@ -292,6 +292,7 @@ export interface KitchenProjectedTicket {
   stationId?: string;
   stationName?: string;
   orderId?: string;
+  orderStatus?: OrderStatus;
   items: Array<{
     id: string;
     itemNameSnapshot: string;
