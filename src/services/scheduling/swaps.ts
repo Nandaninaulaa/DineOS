@@ -2,17 +2,7 @@ import 'server-only';
 import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
-import { z } from 'zod';
-
-const uuid = z.string().uuid();
-export const swapCreateSchema = z.object({
-  requesterShiftId: uuid, invitedShiftId: uuid, invitedMemberId: uuid,
-});
-export const swapDecisionSchema = z.object({
-  requestId: uuid,
-  action: z.enum(['ACCEPT','DECLINE','APPROVE','REJECT','CANCEL']),
-  reason: z.string().max(500).optional(),
-});
+import { swapCreateSchema, swapDecisionSchema } from './swap-logic';
 
 type Swap = {
   id: string; restaurant_id: string; requester_member_id: string; invited_member_id: string;
