@@ -147,6 +147,32 @@ describe('preparation station PostgreSQL migration and routing', () => {
     expect(await count('orders')).toBe(1);
   });
 
+  it('enforces direct-read tenant isolation and fails closed for multiple active memberships',async()=>{
+    const a=await addStation('Hot A',0);
+    await addLine();
+    const bResult=await db.query<{id:string}>(
+      "INSERT INTO public.preparation_stations(restaurant_id,name) VALUES($1,'Hot B') RETURNING id",
+      [otherRestaurant]);
+    const b=bResult.rows[0].id;
+    const readAsUser=async()=>{
+      await db.exec('BEGIN');
+      try{
+        await db.exec('SET LOCAL ROLE authenticated');
+        await db.query("SELECT set_config('request.jwt.claim.sub',$1,true)",[user]);
+        const rows=await db.query<{id:string}>('SELECT id FROM public.preparation_stations ORDER BY id');
+        return rows.rows.map(row=>row.id);
+      }finally{await db.exec('ROLLBACK');}
+    };
+    expect(await readAsUser()).toEqual([a]);
+    const otherMember='12121212-1212-4212-8212-121212121212';
+    await db.query(
+      "INSERT INTO public.restaurant_members(id,restaurant_id,user_id,role,status) VALUES($1,$2,$3,'MANAGER','ACTIVE')",
+      [otherMember,otherRestaurant,user]);
+    expect(await readAsUser()).toEqual([]);
+    expect(await count('preparation_station_tickets')).toBe(1);
+    expect(b).not.toBe(a);
+  });
+
   it('rejects cross-tenant station and menu mappings',async()=>{
     const station=await addStation('Hot',0);
     await expect(db.query('SELECT public.rpc_set_station_menu_mapping($1,$2,$3)',[otherRestaurant,dish,[station]])).rejects.toThrow();
