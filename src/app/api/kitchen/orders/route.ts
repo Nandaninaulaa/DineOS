@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     const status = url.searchParams.get('status') || undefined;
     const search = url.searchParams.get('search') || undefined;
 
-    const [data, settings, notificationEvents] = await Promise.all([listKitchenOrders(actor.restaurantId, view, { status, search }), getBoardNotificationPreferences(actor, 'KITCHEN'), listWorkflowNotificationEvents(actor.restaurantId, 'KITCHEN').catch(() => [])]);
+    const [data, settings, notificationEvents] = await Promise.all([listKitchenOrders(actor.restaurantId, view, { status, search }, actor), getBoardNotificationPreferences(actor, 'KITCHEN'), listWorkflowNotificationEvents(actor.restaurantId, 'KITCHEN').catch(() => [])]);
     return NextResponse.json({ ...data, notificationPreferences: settings, notificationEvents });
   } catch (err) {
     return jsonError(err);

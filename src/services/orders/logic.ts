@@ -288,6 +288,10 @@ export interface KitchenProjectedTicket {
   createdAt: string;
   updatedAt: string;
   isOverdue: boolean;
+  stationTicketId?: string;
+  stationId?: string;
+  stationName?: string;
+  orderId?: string;
   items: Array<{
     id: string;
     itemNameSnapshot: string;
