@@ -264,28 +264,47 @@ ALTER TABLE public.preparation_station_menu_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.preparation_station_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.preparation_station_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.preparation_station_ticket_items ENABLE ROW LEVEL SECURITY;
+-- The active-restaurant cookie is not a PostgreSQL JWT claim. Direct
+-- authenticated reads fail closed when more than one restaurant is active;
+-- the authenticated server API remains scoped to the selected membership.
+CREATE OR REPLACE FUNCTION public.can_read_preparation_station(
+ p_restaurant_id UUID,p_station_id UUID,p_manager_only BOOLEAN
+) RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$
+  SELECT
+    (SELECT count(*)=1 FROM public.restaurant_members rm
+      JOIN public.restaurants r ON r.id=rm.restaurant_id
+      WHERE rm.user_id=auth.uid() AND rm.status='ACTIVE' AND r.is_active)
+    AND EXISTS (
+      SELECT 1 FROM public.restaurant_members rm
+      JOIN public.restaurants r ON r.id=rm.restaurant_id
+      WHERE rm.user_id=auth.uid() AND rm.restaurant_id=p_restaurant_id
+        AND rm.status='ACTIVE' AND r.is_active
+        AND (rm.role IN ('OWNER','MANAGER')
+          OR (NOT p_manager_only AND rm.role='KITCHEN' AND EXISTS(
+            SELECT 1 FROM public.preparation_station_members sm
+            WHERE sm.restaurant_id=p_restaurant_id AND sm.member_id=rm.id AND sm.station_id=p_station_id
+          )))
+    );
+$$;
+REVOKE ALL ON FUNCTION public.can_read_preparation_station(UUID,UUID,BOOLEAN) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.can_read_preparation_station(UUID,UUID,BOOLEAN) TO authenticated;
+
 CREATE POLICY station_read ON public.preparation_stations FOR SELECT USING (
-  public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])
-  OR EXISTS(SELECT 1 FROM public.restaurant_members rm JOIN public.preparation_station_members sm
-    ON sm.member_id=rm.id AND sm.station_id=preparation_stations.id
-    WHERE rm.user_id=auth.uid() AND rm.restaurant_id=preparation_stations.restaurant_id AND rm.status='ACTIVE' AND rm.role='KITCHEN')
+  public.can_read_preparation_station(restaurant_id,id,false)
 );
 CREATE POLICY station_ticket_read ON public.preparation_station_tickets FOR SELECT USING (
-  public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])
-  OR EXISTS(SELECT 1 FROM public.restaurant_members rm JOIN public.preparation_station_members sm
-    ON sm.member_id=rm.id AND sm.station_id=preparation_station_tickets.station_id
-    WHERE rm.user_id=auth.uid() AND rm.restaurant_id=preparation_station_tickets.restaurant_id
-      AND rm.status='ACTIVE' AND rm.role='KITCHEN')
+  public.can_read_preparation_station(restaurant_id,station_id,false)
 );
 CREATE POLICY station_ticket_item_read ON public.preparation_station_ticket_items FOR SELECT USING (
  EXISTS(SELECT 1 FROM public.preparation_station_tickets t
-        WHERE t.id=preparation_station_ticket_items.ticket_id AND t.restaurant_id=preparation_station_ticket_items.restaurant_id)
+        WHERE t.id=preparation_station_ticket_items.ticket_id
+          AND t.restaurant_id=preparation_station_ticket_items.restaurant_id)
 );
 CREATE POLICY station_menu_mapping_read ON public.preparation_station_menu_items FOR SELECT USING (
-  public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])
+  public.can_read_preparation_station(restaurant_id,station_id,true)
 );
 CREATE POLICY station_staff_mapping_read ON public.preparation_station_members FOR SELECT USING (
-  public.has_restaurant_role(restaurant_id,ARRAY['OWNER','MANAGER']::member_role[])
+  public.can_read_preparation_station(restaurant_id,station_id,true)
 );
 REVOKE ALL ON public.preparation_stations,public.preparation_station_menu_items,
  public.preparation_station_members,public.preparation_station_tickets,

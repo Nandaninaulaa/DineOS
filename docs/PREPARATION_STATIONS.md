@@ -12,7 +12,7 @@ An `AFTER INSERT` trigger on `order_items` creates a persistent, deduplicated ti
 
 ## Permissions and progress
 
-Owners/managers may configure stations and view/update any station ticket. Kitchen members see and update only stations assigned in the management page. Membership and tenant are checked both at API entry and inside the service-role-only database transition RPC. Other roles cannot update station tickets. The KDS uses both realtime updates and a polling fallback; no tickets are created by polling.
+Owners/managers may configure stations and view/update any station ticket. Kitchen members see and update only stations assigned in the management page. Membership and tenant are checked both at API entry and inside the service-role-only database transition RPC. Direct authenticated table reads fail closed for a user with multiple active restaurant memberships, since the signed selected-restaurant cookie cannot be validated by SQL alone. Other roles cannot update station tickets. The KDS uses both realtime updates and a polling fallback; no tickets are created by polling.
 
 Station ticket progression is `PLACED → ACCEPTED → PREPARING → READY`. Updates require the current expected status. PostgreSQL locks the order row before the station ticket, protecting simultaneous station workers and order transitions. The aggregate order progresses monotonically:
 
