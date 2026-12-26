@@ -8,7 +8,7 @@ import { resolveAnalyticsRange } from '@/services/analytics/logic';
 
 export const scheduleSchema = z.object({
   frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
-  sendTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+  sendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   weekday: z.number().int().min(1).max(7).optional(),
   monthDay: z.number().int().min(1).max(28).optional(),
   periodDays: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]),
