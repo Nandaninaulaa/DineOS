@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
-import { swapCreateSchema, swapDecisionSchema } from '@/services/scheduling/swaps';
+import { swapCreateSchema, swapDecisionSchema } from '@/services/scheduling/swap-logic';
 
 // This test exercises real PostgreSQL functions via PGlite. A separate
 // multi-connection PostgreSQL CI run is still needed to establish lock waits.
