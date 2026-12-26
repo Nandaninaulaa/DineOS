@@ -33,6 +33,10 @@ export function calculateWorkedMinutes(
   return Math.max(0, Math.floor((end - start - breakMs) / 60_000));
 }
 
+export function filterAttendanceForMember<T extends { memberId: string }>(records: T[], memberId: string): T[] {
+  return records.filter((record) => record.memberId === memberId);
+}
+
 export function canReviewAttendance(role: string): boolean {
   return role === 'OWNER' || role === 'MANAGER';
 }
