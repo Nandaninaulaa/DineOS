@@ -1,7 +1,6 @@
 -- Recurring analytics report delivery (#98)
 CREATE TABLE IF NOT EXISTS public.analytics_report_schedules (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  UNIQUE (restaurant_id, id),
   restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
   created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   recipient_member_id uuid NOT NULL,
@@ -18,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.analytics_report_schedules (
   last_sent_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT analytics_report_schedule_tenant_id_unique UNIQUE (restaurant_id, id),
   CONSTRAINT analytics_report_recipient_member_fk
     FOREIGN KEY (restaurant_id, recipient_member_id)
     REFERENCES public.restaurant_members(restaurant_id, id) ON DELETE CASCADE,
