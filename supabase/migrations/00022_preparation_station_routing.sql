@@ -79,9 +79,23 @@ CREATE OR REPLACE FUNCTION public.internal_route_order_item_to_stations()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_station UUID; v_ticket UUID; v_default UUID;
 BEGIN
+  -- If an order started without stations, keep every later line in its
+  -- legacy queue rather than silently hiding older lines from the KDS.
+  IF EXISTS (SELECT 1 FROM public.order_items
+      WHERE order_id=NEW.order_id AND id<>NEW.id)
+    AND NOT EXISTS (SELECT 1 FROM public.preparation_station_tickets
+      WHERE order_id=NEW.order_id) THEN
+    RETURN NEW;
+  END IF;
   SELECT id INTO v_default FROM public.preparation_stations
    WHERE restaurant_id=NEW.restaurant_id AND is_active
    ORDER BY is_default DESC,display_order,id LIMIT 1;
+  -- A configured order retains a destination even when its stations
+  -- were deactivated after the first item was routed.
+  IF v_default IS NULL THEN
+    SELECT station_id INTO v_default FROM public.preparation_station_tickets
+      WHERE order_id=NEW.order_id ORDER BY created_at,id LIMIT 1;
+  END IF;
   IF v_default IS NULL THEN RETURN NEW; END IF;
   FOR v_station IN
     SELECT sm.station_id FROM public.preparation_station_menu_items sm

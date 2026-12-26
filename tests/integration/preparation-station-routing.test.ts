@@ -63,9 +63,9 @@ describe('preparation station PostgreSQL migration and routing', () => {
     const result=await db.query<{n:number}>('SELECT count(*)::int n FROM public.'+table);
     return Number(result.rows[0].n);
   }
-  async function transition(ticketId:string,expected:string,next:string,member=manager,tenant=restaurant){
+  async function transition(ticketId:string,expected:string,next:string,member=manager,tenant=restaurant,actorUser=user){
     return db.query('SELECT public.rpc_transition_station_ticket($1,$2,$3,$4,$5,$6) result',
-      [tenant,ticketId,user,member,expected,next]);
+      [tenant,ticketId,actorUser,member,expected,next]);
   }
 
   it('keeps legacy orders without stations and routes later unassigned items to the default',async()=>{
@@ -73,7 +73,13 @@ describe('preparation station PostgreSQL migration and routing', () => {
     expect(await count('preparation_station_tickets')).toBe(0);
     await addStation('Beverages',5);
     await addStation('Hot kitchen',1);
+    // A later line on a legacy order must not convert half the order.
     await addLine();
+    expect(await count('preparation_station_tickets')).toBe(0);
+    await db.query("INSERT INTO public.orders(restaurant_id,order_number,subtotal_paise,total_amount_paise) VALUES($1,102,19900,19900) RETURNING id",[restaurant]).then(async result=>{
+      const newOrderId=(result.rows[0] as {id:string}).id;
+      await db.query("INSERT INTO public.order_items(restaurant_id,order_id,menu_item_id,item_name_snapshot,quantity,unit_price_snapshot_paise,total_price_paise) VALUES($1,$2,$3,'Soup',1,19900,19900)",[restaurant,newOrderId,dish]);
+    });
     const tickets=await db.query<{station:string}>("SELECT ps.name station FROM public.preparation_station_tickets t JOIN public.preparation_stations ps ON ps.id=t.station_id");
     expect(tickets.rows.map(t=>t.station)).toEqual(['Hot kitchen']);
     expect(await count('preparation_station_ticket_items')).toBe(1);
@@ -122,12 +128,15 @@ describe('preparation station PostgreSQL migration and routing', () => {
     await addLine();
     const ticket=(await db.query<{id:string}>('SELECT id FROM public.preparation_station_tickets')).rows[0].id;
     const kitchen='ffffffff-ffff-4fff-8fff-ffffffffffff';
-    await db.query("INSERT INTO public.restaurant_members(id,restaurant_id,user_id,role,status) VALUES($1,$2,$3,'KITCHEN','ACTIVE')",[kitchen,restaurant,user]);
-    await expect(transition(ticket,'PLACED','ACCEPTED',kitchen)).rejects.toThrow(/403/);
+    const kitchenUser='99999999-9999-4999-8999-999999999999';
+    await db.query('INSERT INTO auth.users(id) VALUES($1)',[kitchenUser]);
+    await db.query("INSERT INTO public.profiles(id,full_name) VALUES($1,'Kitchen tester')",[kitchenUser]);
+    await db.query("INSERT INTO public.restaurant_members(id,restaurant_id,user_id,role,status) VALUES($1,$2,$3,'KITCHEN','ACTIVE')",[kitchen,restaurant,kitchenUser]);
+    await expect(transition(ticket,'PLACED','ACCEPTED',kitchen,restaurant,kitchenUser)).rejects.toThrow(/403/);
     await expect(transition(ticket,'PLACED','ACCEPTED',manager,otherRestaurant)).rejects.toThrow(/404/);
     await db.query('SELECT public.rpc_set_station_staff_mapping($1,$2,$3)',[restaurant,kitchen,[(await db.query<{id:string}>('SELECT id FROM public.preparation_stations')).rows[0].id]]);
-    await transition(ticket,'PLACED','ACCEPTED',kitchen);
-    await expect(transition(ticket,'PLACED','ACCEPTED',kitchen)).rejects.toThrow(/409/);
+    await transition(ticket,'PLACED','ACCEPTED',kitchen,restaurant,kitchenUser);
+    await expect(transition(ticket,'PLACED','ACCEPTED',kitchen,restaurant,kitchenUser)).rejects.toThrow(/409/);
   });
 
   it('propagates whole-order cancellation without creating additional order records',async()=>{
