@@ -41,7 +41,7 @@ export function AttendanceDashboard({ canReview, memberId }: { canReview: boolea
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const refresh = useCallback(async () => {
-    const response = await fetch('/api/staff/attendance');
+    const response = await fetch(`/api/staff/attendance?scope=${canReview ? 'restaurant' : 'self'}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Unable to load attendance.');
     setRecords(body.records || []);
@@ -52,7 +52,7 @@ export function AttendanceDashboard({ canReview, memberId }: { canReview: boolea
     start.setUTCDate(start.getUTCDate() - 13);
     setToDate(today);
     setFromDate(start.toISOString().slice(0, 10));
-  }, []);
+  }, [canReview]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
