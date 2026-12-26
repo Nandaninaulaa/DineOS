@@ -760,24 +760,44 @@ export async function listKitchenOrders(
     : new Set(stationRows.map(row=>row.id));
   const visibleStations = stationRows.filter(row=>allowedStationIds.has(row.id));
 
-  const stationRowsForOrders = orderIds.length
-    ? unwrapList(await db.from('preparation_station_tickets')
+  type StationTicketRow = {
+    id:string;order_id:string;station_id:string;status:OrderStatus;
+    created_at:string;updated_at:string;
+  };
+  const stationRowsForOrders:StationTicketRow[] = [];
+  // PostgREST may cap each response. Never misclassify an unreturned station
+  // ticket as a legacy order (which could disclose another station's items).
+  if(orderIds.length){
+    for(let offset=0;;offset+=250){
+      if(offset>=5000)throw new DomainError('Kitchen station ticket page limit exceeded.',503);
+      const page=unwrapList(await db.from('preparation_station_tickets')
         .select('id,order_id,station_id,status,created_at,updated_at')
         .eq('restaurant_id',restaurantId).in('order_id',orderIds)
-        .returns<Array<{id:string;order_id:string;station_id:string;status:OrderStatus;created_at:string;updated_at:string}>>(),
-      'kitchenStationTickets')
-    : [];
+        .order('id').range(offset,offset+249)
+        .returns<StationTicketRow[]>(),'kitchenStationTickets');
+      stationRowsForOrders.push(...page);
+      if(page.length<250)break;
+    }
+  }
   // Detect station-managed orders before permission filtering. A kitchen member
   // must never see another station's work as a legacy order ticket.
   const stationManagedOrderIds = new Set(stationRowsForOrders.map(row=>row.order_id));
   const accessibleTickets = stationRowsForOrders.filter(row=>allowedStationIds.has(row.station_id));
   const accessibleTicketIds = accessibleTickets.map(row=>row.id);
-  const stationItemRows = accessibleTicketIds.length
-    ? unwrapList(await db.from('preparation_station_ticket_items')
+  const stationItemRows:Array<{ticket_id:string;order_item_id:string}> = [];
+  for(let groupStart=0;groupStart<accessibleTicketIds.length;groupStart+=75){
+    const group=accessibleTicketIds.slice(groupStart,groupStart+75);
+    for(let offset=0;;offset+=250){
+      if(offset>=10000)throw new DomainError('Kitchen station item page limit exceeded.',503);
+      const page=unwrapList(await db.from('preparation_station_ticket_items')
         .select('ticket_id,order_item_id').eq('restaurant_id',restaurantId)
-        .in('ticket_id',accessibleTicketIds)
-        .returns<Array<{ticket_id:string;order_item_id:string}>>(),'kitchenStationTicketItems')
-    : [];
+        .in('ticket_id',group).order('ticket_id').order('order_item_id')
+        .range(offset,offset+249)
+        .returns<Array<{ticket_id:string;order_item_id:string}>>(),'kitchenStationTicketItems');
+      stationItemRows.push(...page);
+      if(page.length<250)break;
+    }
+  }
   const stationItemsByTicket = new Map<string,Set<string>>();
   for (const row of stationItemRows) {
     const items=stationItemsByTicket.get(row.ticket_id) ?? new Set<string>();
