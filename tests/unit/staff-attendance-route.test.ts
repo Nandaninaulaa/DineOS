@@ -10,7 +10,7 @@ vi.mock('@/lib/db', async (importOriginal) => ({
 }));
 
 describe('attendance GET scope', () => {
-  it.each(['OWNER', 'MANAGER', 'WAITER'] as const)('scopes %s records to the active membership and restaurant', async (role) => {
+  it.each(['OWNER', 'MANAGER', 'WAITER', 'KITCHEN'] as const)('scopes %s records to the active membership and restaurant', async (role) => {
     const rows = [
       { id: 'staff-a', restaurant_id: 'a', member_id: 'staff', user_id: 'other', clock_out_at: null },
       { id: 'own-a', restaurant_id: 'a', member_id: 'member-a', user_id: 'same', clock_out_at: '2026-12-26T12:00:00Z' },
@@ -42,7 +42,9 @@ describe('attendance GET scope', () => {
     };
     expect(await read('')).toEqual(['own-a']);
     expect(await read('?scope=self')).toEqual(['own-a']);
-    expect(await read('?scope=restaurant')).toEqual(role === 'WAITER' ? ['own-a'] : ['staff-a', 'own-a']);
+    expect(await read('?scope=invalid')).toEqual(['own-a']);
+    expect(await read('?scope=')).toEqual(['own-a']);
+    expect(await read('?scope=restaurant')).toEqual(role === 'OWNER' || role === 'MANAGER' ? ['staff-a', 'own-a'] : ['own-a']);
     vi.mocked(requireRestaurantAccess).mockResolvedValue({ ...actor, restaurantId: 'b', memberId: 'member-b' } as Awaited<ReturnType<typeof requireRestaurantAccess>>);
     expect(await read('?scope=self')).toEqual(['own-b']);
     expect(await read('?scope=restaurant')).toEqual(['own-b']);
