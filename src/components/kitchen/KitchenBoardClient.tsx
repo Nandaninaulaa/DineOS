@@ -141,7 +141,7 @@ export function KitchenBoardClient({
 
   const { connectionMode } = useRestaurantRealtime({
     channelName: `kitchen-${restaurantId}-${view}`,
-    tables: ['orders', 'alerts'],
+    tables: ['orders', 'alerts', 'preparation_station_tickets'],
     filter: `restaurant_id=eq.${restaurantId}`,
     enabled: true,
     enableRealtime: authMethod === 'SUPABASE',
@@ -172,7 +172,9 @@ export function KitchenBoardClient({
           return;
         }
         toast({
-          title: `Order #${json.order.orderNumber} → ${nextStatus}`,
+          title: ticket.stationTicketId
+            ? `${ticket.stationName ?? 'Station'} · Order #${json.order.orderNumber} → ${nextStatus}`
+            : `Order #${json.order.orderNumber} → ${nextStatus}`,
           kind: 'success',
         });
         await loadOrders();
