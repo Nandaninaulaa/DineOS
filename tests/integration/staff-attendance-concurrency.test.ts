@@ -53,17 +53,19 @@ describe.skipIf(!url)('Attendance RPC PostgreSQL concurrency', () => {
       await holder.query('BEGIN');
       await holder.query('SELECT id FROM public.staff_attendance WHERE member_id=$1 FOR UPDATE', [member]);
       const outcomes = Promise.allSettled([rpc(a), rpc(b)]);
+      let blocked = false;
       try {
         const deadline = Date.now() + 5000;
-        let blocked = false;
         while (Date.now() < deadline) {
+          // PostgreSQL caches activity snapshots within a transaction.
+          await holder.query('SELECT pg_stat_clear_snapshot()');
           const r = await holder.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT public.rpc_transition_staff_attendance%'");
           if (r.rows[0].n === 2) { blocked = true; break; }
           await new Promise(resolve => setTimeout(resolve, 20));
         }
-        expect(blocked).toBe(true);
       } finally { await holder.query('ROLLBACK'); }
       const results = await outcomes;
+      expect(blocked).toBe(true);
       expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
       const rejected = results.find(r => r.status === 'rejected');
       expect(rejected?.reason?.message).toContain('RESTRO_ERR:409:');
