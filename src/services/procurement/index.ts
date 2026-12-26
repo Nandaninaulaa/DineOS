@@ -23,9 +23,16 @@ async function pages<T>(read: (from: number, to: number) => PromiseLike<{
   }
 }
 
+type ReceiptRow = {
+  id: string; purchase_order_id: string; items: Array<{
+    lineId: string; quantity: number; lotReference?: string | null; expiresOn?: string | null;
+  }>;
+};
+type BatchReceiptLink = { id:string;purchase_receipt_id:string;purchase_order_line_id:string };
+
 export async function listProcurement(restaurantId: string, search = '') {
   const db = requireSupabaseDb();
-  const [suppliers, ingredients, orders, lines, receipts] = await Promise.all([
+  const [suppliers, ingredients, orders, lines, receipts, batchLinks] = await Promise.all([
     pages<{ id: string; name: string }>((from, to) => db.from('suppliers').select('*')
       .eq('restaurant_id', restaurantId).order('name').order('id').range(from, to), 'suppliers'),
     pages((from, to) => db.from('ingredients').select('id, name, unit, cost_per_unit_paise')
@@ -34,16 +41,27 @@ export async function listProcurement(restaurantId: string, search = '') {
       .order('created_at', { ascending: false }).order('id').range(from, to), 'purchaseOrders'),
     pages<{ purchase_order_id: string }>((from, to) => db.from('purchase_order_lines').select('*')
       .eq('restaurant_id', restaurantId).order('id').range(from, to), 'purchaseLines'),
-    pages<{ purchase_order_id: string }>((from, to) => db.from('purchase_receipts').select('*')
+    pages<ReceiptRow>((from, to) => db.from('purchase_receipts').select('*')
       .eq('restaurant_id', restaurantId).order('received_at', { ascending: false }).order('id').range(from, to), 'purchaseReceipts'),
+    pages<BatchReceiptLink>((from,to)=>db.from('inventory_batches')
+      .select('id,purchase_receipt_id,purchase_order_line_id')
+      .eq('restaurant_id',restaurantId).not('purchase_receipt_id','is',null)
+      .order('id').range(from,to),'purchaseReceiptBatches'),
   ]);
+  const batchByReceiptLine=new Map(batchLinks.map(b=>[
+    `${b.purchase_receipt_id}:${b.purchase_order_line_id}`,b.id
+  ]));
   const term = search.trim().toLocaleLowerCase();
   return {
     suppliers: suppliers.filter(s => s.name.toLocaleLowerCase().includes(term)),
     ingredients,
     orders: orders.map(order => ({
       ...order, lines: lines.filter(l => l.purchase_order_id === order.id),
-      receipts: receipts.filter(r => r.purchase_order_id === order.id),
+      receipts: receipts.filter(r => r.purchase_order_id === order.id).map(r=>({
+        ...r,items:(Array.isArray(r.items)?r.items:[]).map(item=>({
+          ...item,batchId:batchByReceiptLine.get(`${r.id}:${item.lineId}`)||null,
+        })),
+      })),
     })),
   };
 }

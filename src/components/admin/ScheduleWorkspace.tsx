@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button, Card, Input, Modal, Select } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { AvailabilityEditor } from '@/components/staff/AvailabilityEditor';
+import { ShiftSwapPanel } from '@/components/staff/ShiftSwapPanel';
 import { addDays, localDate, localInput, weekStart, type AvailabilityRule } from '@/services/scheduling/logic';
 
 type Member = { id: string; name: string; role: string };
@@ -109,6 +110,7 @@ export function ScheduleWorkspace() {
         <span>{m.name} · {m.role}</span><Button size="sm" variant="outline" onClick={() => setAvailability(m.id)}>Edit windows</Button>
       </div>)}
     </Card>}
+    <ShiftSwapPanel managerView onChanged={() => void load()} />
     <Modal isOpen={!!form} onClose={() => setForm(null)} title={form?.shiftId ? 'Edit shift' : 'Create shift'}>
       {form && data && <form className="space-y-3" onSubmit={submit}>
         <Select label="Staff member and role" required disabled={!!form.shiftId} value={form.memberId}

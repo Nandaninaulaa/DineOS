@@ -262,6 +262,9 @@ export default function AdminMenuPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium text-[#171717]">Menu management</h1>
+          <Link href="/admin/preparation-stations" className="inline-flex items-center rounded-lg border border-[#171717]/15 bg-white px-3 py-2 text-xs font-semibold hover:bg-[#fafafa]">
+            Preparation stations
+          </Link>
           <Link href="/admin/menu/translations" className="inline-flex items-center rounded-lg border border-[#171717]/15 bg-white px-3 py-2 text-xs font-semibold hover:bg-[#fafafa]">
             Edit translations
           </Link>

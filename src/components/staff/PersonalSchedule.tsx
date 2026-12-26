@@ -5,6 +5,7 @@ import { Button, Card, Input } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { addDays, localInput, weekStart, type AvailabilityRule } from '@/services/scheduling/logic';
 import { AvailabilityEditor } from './AvailabilityEditor';
+import { ShiftSwapPanel } from './ShiftSwapPanel';
 
 type Shift = { id: string; starts_at: string; ends_at: string; shift_role: string; notes: string | null };
 export function PersonalSchedule() {
@@ -54,6 +55,7 @@ export function PersonalSchedule() {
       <p>{localInput(s.starts_at, zone).replace('T',' ')} – {localInput(s.ends_at, zone).replace('T',' ')}</p>
       <p>{s.shift_role} · {s.notes}</p>
     </Card>)}
+    <ShiftSwapPanel onChanged={() => void load()} />
     <Card className="space-y-3 p-4">
       <h2 className="font-semibold">Weekly availability</h2>
       {!editing && <><p>{pref?.rules.length || 0} saved windows</p><Button variant="outline" disabled={!pref} onClick={() => setEditing(true)}>Edit availability</Button></>}
