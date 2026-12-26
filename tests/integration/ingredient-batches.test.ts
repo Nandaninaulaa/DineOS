@@ -139,7 +139,7 @@ beforeAll(async()=>{
   // This is stock that existed before the batch migration. Its dates remain unknown.
   await db.query('INSERT INTO inventory(restaurant_id,ingredient_id,current_quantity,low_stock_threshold) VALUES ($1,$2,8,1),($3,$4,7,1)',
     [restaurant,ingredient,other,otherIngredient]);
-  await db.exec(await readFile('supabase/migrations/00023_ingredient_batch_expiry.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/00025_ingredient_batch_expiry.sql','utf8'));
   const {rows:opening}=await db.query<{
     source:string;received_at:string|null;expires_on:string|null;
     unit_cost_paise_snapshot:number|null;remaining_quantity:number|string
