@@ -149,6 +149,14 @@ export function KitchenBoardClient({
     onChange: loadOrders,
   });
 
+  // JWT RLS may intentionally fail closed for users who belong to multiple
+  // restaurants, even while the realtime channel is connected. A low-frequency
+  // independent refresh keeps their server-authorized station view current.
+  useEffect(() => {
+    const timer = setInterval(() => void loadOrders(), 15000);
+    return () => clearInterval(timer);
+  }, [loadOrders]);
+
   // Stabilised so the keyboard listener below can depend on it (and on
   // loadOrders, which closes over soundEnabled/view) instead of risking
   // a stale closure. toast is already a stable useCallback.
