@@ -7,7 +7,7 @@ import { useToast } from '@/components/ui/Toast';
 type Supplier = { id: string; name: string; contact: string | null; address: string | null; notes: string | null; is_active: boolean };
 type Ingredient = { id: string; name: string; unit: string; cost_per_unit_paise: number };
 type Line = { id: string; ingredient_id: string; ingredient_name: string; unit: string; quantity: number; received_quantity: number; unit_cost_paise: number };
-type Receipt = { id: string; received_at: string; notes: string | null; items: Array<{ lineId: string; quantity: number; lotReference?: string | null; expiresOn?: string | null }> };
+type Receipt = { id: string; received_at: string; notes: string | null; items: Array<{ lineId: string; quantity: number; lotReference?: string | null; expiresOn?: string | null; batchId?: string | null }> };
 type Order = { id: string; supplier_id: string; status: string; expected_date: string | null; notes: string | null; created_at: string; lines: Line[]; receipts: Receipt[] };
 type Data = { suppliers: Supplier[]; ingredients: Ingredient[]; orders: Order[] };
 type SupplierForm = { name: string; contact: string; address: string; notes: string; isActive: boolean };
@@ -174,6 +174,8 @@ export function ProcurementWorkspace() {
             {detail.lines.find(l => l.id === i.lineId)?.ingredient_name}: {i.quantity}
             {i.lotReference ? ` · Lot ${i.lotReference}` : ''}
             {i.expiresOn ? ` · Expires ${i.expiresOn}` : ' · No expiry supplied'}
+            {i.batchId && <a href={`/admin/inventory/batches#batch-${i.batchId}`}
+              className="ml-2 text-orange-700 underline">View stock batch</a>}
           </p>)}</div>)}
       </div>}
     </Modal>
