@@ -74,7 +74,7 @@ describe.skipIf(!sourceUrl)('inventory batch transaction races on real PostgreSQ
     });
     await observer.query(await readFile('supabase/migrations/00009_supplier_purchase_orders.sql','utf8'));
     await observer.query(await readFile('supabase/migrations/00015_inventory_wastage_reporting.sql','utf8'));
-    await observer.query(await readFile('supabase/migrations/00023_ingredient_batch_expiry.sql','utf8'));
+    await observer.query(await readFile('supabase/migrations/00025_ingredient_batch_expiry.sql','utf8'));
     fx=await seed({
       query:(sql,params)=>observer.query(sql,params),
       exec:(sql)=>observer.query(sql),
