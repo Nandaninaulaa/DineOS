@@ -116,12 +116,12 @@ describe('waitlist notifications remain tenant-scoped and preserve arrival', () 
       'SELECT rpc_mark_waitlist_notified($1::uuid,$2::uuid) booking', [restaurant,booking.id]
     );
     expect(second.rows[0].booking.notified_at).toBe(firstNotification);
-    expect(second.rows[0].booking.starts_at).toBe(original);
+    expect(new Date(second.rows[0].booking.starts_at).getTime()).toBe(new Date(original).getTime());
     const edited = await call(restaurant, booking.id, 'EDIT', {
       kind: 'WAITLIST', guestName: 'Updated Guest', partySize: 3, durationMinutes: 70,
       contact: 'private@example.test', notes: '',
     });
-    expect(edited.starts_at).toBe(original);
+    expect(new Date(edited.starts_at).getTime()).toBe(new Date(original).getTime());
     await expect(db.query('SELECT rpc_mark_waitlist_notified($1::uuid,$2::uuid)', [
       other,booking.id,
     ])).rejects.toThrow(/404/);
@@ -132,8 +132,8 @@ describe('waitlist notifications remain tenant-scoped and preserve arrival', () 
     const final = await db.query<{ starts_at:string; notified_at:string; status:string }>(
       'SELECT starts_at,notified_at,status FROM floor_bookings WHERE id=$1', [booking.id]
     );
-    expect(final.rows[0].starts_at).toBe(original);
-    expect(final.rows[0].notified_at).toBe(firstNotification);
+    expect(new Date(final.rows[0].starts_at).getTime()).toBe(new Date(original).getTime());
+    expect(new Date(final.rows[0].notified_at).getTime()).toBe(new Date(firstNotification).getTime());
     expect(final.rows[0].status).toBe('NO_SHOW');
   });
 });
