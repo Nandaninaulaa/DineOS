@@ -125,7 +125,7 @@ export async function listReportRecipients(restaurantId: string) {
   const db = requireSupabaseDb();
   const members = unwrapList(await db.from('restaurant_members')
     .select('id,user_id,role').eq('restaurant_id', restaurantId).eq('status', 'ACTIVE')
-    .in('role', ['OWNER', 'MANAGER']).returns<Array<{ id: string; user_id: string; role: string }>>(), 'reportRecipients');
+    .neq('role', 'CUSTOMER').returns<Array<{ id: string; user_id: string; role: string }>>(), 'reportRecipients');
   const profiles = members.length ? unwrapList(await db.from('profiles').select('id,full_name,email')
     .in('id', members.map((m) => m.user_id)).returns<Array<{ id: string; full_name: string | null; email: string | null }>>(), 'reportRecipientProfiles') : [];
   const profileById = new Map(profiles.map((p) => [p.id, p]));
