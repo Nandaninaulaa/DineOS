@@ -6,7 +6,7 @@ import { sendAnalyticsReportEmail } from '@/lib/email/smtp';
 import { getRestaurantAnalytics, getRestaurantTimeZone } from '@/services/analytics';
 import { resolveAnalyticsRange } from '@/services/analytics/logic';
 
-const scheduleSchema = z.object({
+export const scheduleSchema = z.object({
   frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
   sendTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
   weekday: z.number().int().min(1).max(7).optional(),
@@ -66,7 +66,7 @@ function addLocalDays(date: string, count: number) {
   return d.toISOString().slice(0, 10);
 }
 
-function nextRunAfter(after: Date, schedule: Pick<Schedule, 'frequency' | 'send_time' | 'weekday' | 'month_day' | 'timezone'>) {
+export function nextRunAfter(after: Date, schedule: Pick<Schedule, 'frequency' | 'send_time' | 'weekday' | 'month_day' | 'timezone'>) {
   const p = localParts(after, schedule.timezone);
   let date = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
   const time = schedule.send_time.slice(0, 5);
