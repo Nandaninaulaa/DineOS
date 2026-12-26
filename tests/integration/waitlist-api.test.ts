@@ -23,6 +23,7 @@ vi.mock('@/services/reservations',()=>({
 import {GET as getWaitlist} from '@/app/api/staff/waitlist/route';
 import {POST as bookingAction} from '@/app/api/staff/bookings/[bookingId]/route';
 import {PERMISSIONS} from '@/lib/permissions/rbac';
+import {AuthError} from '@/lib/auth/session';
 
 const id='11111111-1111-4111-8111-111111111111';
 const actor={restaurantId:'own-tenant',role:'WAITER',memberId:'member-1'};
@@ -50,9 +51,9 @@ describe('staff-only waitlist guidance',()=>{
     expect(mocks.listWaitlistGuidance).toHaveBeenCalledWith('own-tenant');
   });
   it('rejects unauthorized users without calling the service',async()=>{
-    mocks.requireRestaurantAccess.mockRejectedValue({name:'AuthError',message:'Unauthorized',statusCode:401});
+    mocks.requireRestaurantAccess.mockRejectedValue(new AuthError('Unauthorized',401));
     const res=await getWaitlist();
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(401);
     expect(mocks.listWaitlistGuidance).not.toHaveBeenCalled();
   });
   it('passes notification through existing booking RBAC and restaurant-scoped service',async()=>{
