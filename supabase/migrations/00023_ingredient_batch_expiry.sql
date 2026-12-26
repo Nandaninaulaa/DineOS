@@ -259,3 +259,472 @@ REVOKE ALL ON FUNCTION public.internal_restore_order_batches(
   uuid,uuid,uuid,uuid,numeric) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.internal_receive_inventory_batch(
   uuid,uuid,uuid,uuid,numeric,uuid,uuid,integer,text,date) FROM PUBLIC,anon,authenticated;
+
+
+-- Override existing RPC bodies without changing their public signatures.
+-- Their original authorization and idempotency contracts remain intact.
+CREATE OR REPLACE FUNCTION public.internal_adjust_inventory_stock(
+  p_restaurant_id UUID,
+  p_ingredient_id UUID,
+  p_actor_user_id UUID,
+  p_actor_member_id UUID,
+  p_movement_type stock_movement_type,
+  p_quantity_delta NUMERIC,
+  p_low_stock_threshold NUMERIC,
+  p_notes TEXT,
+  p_ip_address TEXT,
+  p_wastage_reason TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ing public.ingredients%ROWTYPE;
+  v_inv public.inventory%ROWTYPE;
+  v_auto_oos BOOLEAN := false;
+  v_signed_delta NUMERIC(12,3);
+  v_next_qty NUMERIC(12,3);
+  v_next_threshold NUMERIC(12,3);
+  v_updated_inv public.inventory%ROWTYPE;
+  v_movement_id uuid;
+  v_receipt_context jsonb;
+BEGIN
+  IF p_quantity_delta IS NULL OR ROUND(p_quantity_delta, 3) = 0 THEN
+    RAISE EXCEPTION 'RESTRO_ERR:400:Quantity must be greater than zero.' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF p_movement_type = 'WASTAGE' THEN
+    IF p_quantity_delta <= 0 THEN
+      RAISE EXCEPTION 'RESTRO_ERR:400:Wastage quantity must be positive.' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_wastage_reason IS NULL OR p_wastage_reason NOT IN (
+      'SPOILAGE', 'EXPIRY', 'DAMAGE', 'PREPARATION_ERROR', 'OTHER'
+    ) THEN
+      RAISE EXCEPTION 'RESTRO_ERR:400:A valid wastage reason is required.' USING ERRCODE = 'P0001';
+    END IF;
+  ELSIF p_wastage_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'RESTRO_ERR:400:Wastage reason is only valid for WASTAGE movements.' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT * INTO v_ing
+  FROM public.ingredients
+  WHERE id = p_ingredient_id AND restaurant_id = p_restaurant_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RESTRO_ERR:404:Ingredient not found.' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT * INTO v_inv
+  FROM public.inventory
+  WHERE ingredient_id = v_ing.id AND restaurant_id = p_restaurant_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RESTRO_ERR:404:Inventory record not found.' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT COALESCE((ordering_preferences->>'autoOutOfStockOnZeroInventory')::boolean, false)
+  INTO v_auto_oos
+  FROM public.restaurants
+  WHERE id = p_restaurant_id;
+
+  v_signed_delta := CASE
+    WHEN p_movement_type = 'RESTOCK' THEN ABS(ROUND(p_quantity_delta, 3))
+    WHEN p_movement_type = 'WASTAGE' THEN -ABS(ROUND(p_quantity_delta, 3))
+    ELSE ROUND(p_quantity_delta, 3)
+  END;
+
+  IF p_movement_type = 'WASTAGE' AND v_inv.current_quantity < ABS(v_signed_delta) THEN
+    RAISE EXCEPTION 'RESTRO_ERR:409:Wastage quantity exceeds available stock.' USING ERRCODE = 'P0001';
+  END IF;
+
+  v_next_qty := ROUND(v_inv.current_quantity + v_signed_delta, 3);
+  IF v_next_qty < 0 THEN
+    RAISE EXCEPTION 'RESTRO_ERR:409:Deduction exceeds available stock.';
+  END IF;
+  v_next_threshold := COALESCE(ROUND(p_low_stock_threshold, 3), v_inv.low_stock_threshold);
+
+  UPDATE public.inventory
+  SET current_quantity = v_next_qty,
+      low_stock_threshold = v_next_threshold,
+      updated_at = NOW()
+  WHERE id = v_inv.id
+  RETURNING * INTO v_updated_inv;
+
+  INSERT INTO public.stock_movements (
+    restaurant_id, ingredient_id, movement_type, quantity_delta, balance_after,
+    notes, performed_by, wastage_reason, unit_snapshot, cost_per_unit_paise_snapshot
+  ) VALUES (
+    p_restaurant_id, v_ing.id, p_movement_type, v_signed_delta, v_next_qty,
+    NULLIF(p_notes, ''), p_actor_user_id,
+    CASE WHEN p_movement_type = 'WASTAGE' THEN p_wastage_reason ELSE NULL END,
+    v_ing.unit, v_ing.cost_per_unit_paise
+  ) RETURNING id INTO v_movement_id;
+
+  v_receipt_context := NULLIF(current_setting('dineos.batch_receipt_context',true),'')::jsonb;
+  PERFORM public.internal_apply_inventory_batch_delta(
+    p_restaurant_id,v_ing.id,v_movement_id,v_signed_delta,
+    CASE
+      WHEN p_movement_type='RESTOCK' AND v_receipt_context IS NOT NULL THEN 'RECEIPT'
+      WHEN p_movement_type='WASTAGE' AND p_wastage_reason='EXPIRY' THEN 'EXPIRY_WASTAGE'
+      ELSE 'MANUAL'
+    END,coalesce(v_receipt_context,'{}'::jsonb)
+  );
+
+  PERFORM public.internal_sync_inventory_alerts(
+    p_restaurant_id, v_ing.id, v_next_qty, v_next_threshold, v_auto_oos
+  );
+
+  INSERT INTO public.staff_audit_logs (
+    restaurant_id, actor_user_id, actor_member_id, action, entity_type, entity_id, metadata, ip_address
+  ) VALUES (
+    p_restaurant_id,
+    p_actor_user_id,
+    p_actor_member_id,
+    'INVENTORY_' || p_movement_type::text,
+    'ingredient',
+    v_ing.id::text,
+    jsonb_build_object(
+      'signedDelta', v_signed_delta::double precision,
+      'balanceAfter', v_next_qty::double precision,
+      'wastageReason', p_wastage_reason
+    ),
+    p_ip_address
+  );
+
+  RETURN jsonb_build_object(
+    'ingredient', to_jsonb(v_ing),
+    'inventory', to_jsonb(v_updated_inv),
+    'nextQty', v_next_qty::double precision,
+    'nextThreshold', v_next_threshold::double precision
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.internal_deduct_inventory_for_order(
+  p_restaurant_id UUID,
+  p_order_id UUID,
+  p_actor_user_id UUID DEFAULT NULL
+) RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+  v_auto_oos BOOLEAN := false;
+  v_req RECORD;
+  v_inv RECORD;
+  v_next_qty NUMERIC(12,3);
+  v_idemp_key TEXT;
+  v_inserted_id UUID;
+  v_low_stock JSONB := '[]'::jsonb;
+BEGIN
+  SELECT * INTO v_order
+  FROM public.orders
+  WHERE id = p_order_id AND restaurant_id = p_restaurant_id
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_order.inventory_deducted_at IS NOT NULL THEN
+    RETURN '[]'::jsonb;
+  END IF;
+
+  SELECT COALESCE((ordering_preferences->>'autoOutOfStockOnZeroInventory')::boolean, false)
+  INTO v_auto_oos
+  FROM public.restaurants
+  WHERE id = p_restaurant_id;
+
+  FOR v_req IN
+    SELECT
+      ri.ingredient_id,
+      ROUND(SUM(ri.quantity_required * oi.quantity), 3) AS deduct_qty
+    FROM public.order_items oi
+    JOIN public.recipes r ON r.menu_item_id = oi.menu_item_id AND r.restaurant_id = p_restaurant_id
+    JOIN public.recipe_ingredients ri ON ri.recipe_id = r.id
+    WHERE oi.order_id = v_order.id
+      AND oi.menu_item_id IS NOT NULL
+      AND oi.quantity > 0
+    GROUP BY ri.ingredient_id
+  LOOP
+    IF v_req.deduct_qty <= 0 THEN
+      CONTINUE;
+    END IF;
+
+    SELECT
+      inv.id AS inv_id,
+      inv.current_quantity,
+      inv.low_stock_threshold,
+      ing.name,
+      ing.unit
+    INTO v_inv
+    FROM public.inventory inv
+    JOIN public.ingredients ing ON ing.id = inv.ingredient_id
+    WHERE inv.restaurant_id = p_restaurant_id AND inv.ingredient_id = v_req.ingredient_id
+    FOR UPDATE OF inv;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'RESTRO_ERR:409:Ingredient inventory is missing.';
+    END IF;
+
+    v_idemp_key := 'order_deduction:' || v_order.id::text || ':' || v_req.ingredient_id::text;
+    v_next_qty := ROUND(v_inv.current_quantity - v_req.deduct_qty, 3);
+    IF v_next_qty < 0 THEN
+      RAISE EXCEPTION 'RESTRO_ERR:409:Insufficient ingredient stock to accept order.';
+    END IF;
+
+    INSERT INTO public.stock_movements (
+      restaurant_id, ingredient_id, movement_type, quantity_delta, balance_after,
+      reference_order_id, idempotency_key, notes, performed_by
+    ) VALUES (
+      p_restaurant_id,
+      v_req.ingredient_id,
+      'ORDER_DEDUCTION',
+      ROUND(-v_req.deduct_qty, 3),
+      v_next_qty,
+      v_order.id,
+      v_idemp_key,
+      'Order #' || v_order.order_number::text || ' accepted',
+      p_actor_user_id
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING id INTO v_inserted_id;
+
+    IF v_inserted_id IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    PERFORM public.internal_apply_inventory_batch_delta(
+      p_restaurant_id,v_req.ingredient_id,v_inserted_id,-v_req.deduct_qty,'ORDER'
+    );
+
+    UPDATE public.inventory
+    SET current_quantity = v_next_qty, updated_at = NOW()
+    WHERE id = v_inv.inv_id;
+
+    PERFORM public.internal_sync_inventory_alerts(
+      p_restaurant_id,
+      v_req.ingredient_id,
+      v_next_qty,
+      v_inv.low_stock_threshold,
+      v_auto_oos
+    );
+
+    IF v_next_qty <= v_inv.low_stock_threshold THEN
+      v_low_stock := v_low_stock || jsonb_build_object(
+        'ingredientId', v_req.ingredient_id,
+        'name', v_inv.name,
+        'unit', v_inv.unit,
+        'newQty', v_next_qty::double precision,
+        'threshold', v_inv.low_stock_threshold::double precision
+      );
+    END IF;
+  END LOOP;
+
+  UPDATE public.orders
+  SET inventory_deducted_at = NOW()
+  WHERE id = v_order.id;
+
+  RETURN v_low_stock;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.internal_restore_inventory_for_order(
+  p_restaurant_id UUID,
+  p_order_id UUID,
+  p_actor_user_id UUID DEFAULT NULL
+) RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+  v_mv public.stock_movements%ROWTYPE;
+  v_inv public.inventory%ROWTYPE;
+  v_restore_qty NUMERIC(12,3);
+  v_next_qty NUMERIC(12,3);
+  v_idemp_key TEXT;
+  v_inserted_id UUID;
+BEGIN
+  SELECT * INTO v_order
+  FROM public.orders
+  WHERE id = p_order_id AND restaurant_id = p_restaurant_id
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_order.inventory_deducted_at IS NULL OR v_order.inventory_restored_at IS NOT NULL THEN
+    RETURN;
+  END IF;
+
+  FOR v_mv IN
+    SELECT * FROM public.stock_movements
+    WHERE restaurant_id = p_restaurant_id
+      AND reference_order_id = v_order.id
+      AND movement_type = 'ORDER_DEDUCTION'
+  LOOP
+    v_restore_qty := ABS(v_mv.quantity_delta);
+    IF v_restore_qty <= 0 THEN
+      CONTINUE;
+    END IF;
+
+    SELECT * INTO v_inv
+    FROM public.inventory
+    WHERE ingredient_id = v_mv.ingredient_id AND restaurant_id=p_restaurant_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      CONTINUE;
+    END IF;
+
+    v_idemp_key := 'order_cancel_restore:' || v_order.id::text || ':' || v_mv.ingredient_id::text;
+    v_next_qty := ROUND(v_inv.current_quantity + v_restore_qty, 3);
+
+    INSERT INTO public.stock_movements (
+      restaurant_id, ingredient_id, movement_type, quantity_delta, balance_after,
+      reference_order_id, idempotency_key, notes, performed_by
+    ) VALUES (
+      p_restaurant_id,
+      v_mv.ingredient_id,
+      'ORDER_CANCEL_RESTORE',
+      v_restore_qty,
+      v_next_qty,
+      v_order.id,
+      v_idemp_key,
+      'Restored on cancellation of Order #' || v_order.order_number::text,
+      p_actor_user_id
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING id INTO v_inserted_id;
+
+    IF v_inserted_id IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    PERFORM public.internal_restore_order_batches(
+      p_restaurant_id,v_mv.ingredient_id,v_mv.id,v_inserted_id,v_restore_qty
+    );
+
+    UPDATE public.inventory
+    SET current_quantity = v_next_qty, updated_at = NOW()
+    WHERE id = v_inv.id;
+  END LOOP;
+
+  UPDATE public.orders
+  SET inventory_restored_at = NOW()
+  WHERE id = v_order.id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rpc_purchase_order(
+  p_restaurant_id uuid, p_actor_user_id uuid, p_actor_member_id uuid,
+  p_order_id uuid, p_action text, p_data jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE
+  po public.purchase_orders%ROWTYPE;
+  line public.purchase_order_lines%ROWTYPE;
+  ing public.ingredients%ROWTYPE;
+  receipt public.purchase_receipts%ROWTYPE;
+  item jsonb;
+  qty numeric;
+  cost integer;
+  seen uuid[] := '{}';
+  item_id uuid;
+  next_status text;
+BEGIN
+  IF p_action = 'CREATE' THEN
+    IF NOT EXISTS (SELECT 1 FROM public.suppliers WHERE id = (p_data->>'supplierId')::uuid
+      AND restaurant_id = p_restaurant_id AND is_active) THEN
+      RAISE EXCEPTION 'RESTRO_ERR:404:Active supplier not found.';
+    END IF;
+    INSERT INTO public.purchase_orders(restaurant_id, supplier_id, expected_date, notes, created_by)
+    VALUES (p_restaurant_id, (p_data->>'supplierId')::uuid, (p_data->>'expectedDate')::date,
+      nullif(p_data->>'notes',''), p_actor_user_id) RETURNING * INTO po;
+  ELSE
+    SELECT * INTO po FROM public.purchase_orders WHERE id = p_order_id AND restaurant_id = p_restaurant_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'RESTRO_ERR:404:Purchase order not found.'; END IF;
+  END IF;
+  IF p_action IN ('CREATE', 'EDIT') THEN
+    IF po.status <> 'DRAFT' THEN RAISE EXCEPTION 'RESTRO_ERR:409:Only drafts can be edited.'; END IF;
+    IF p_action = 'EDIT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.suppliers WHERE id = (p_data->>'supplierId')::uuid
+        AND restaurant_id = p_restaurant_id AND is_active) THEN
+        RAISE EXCEPTION 'RESTRO_ERR:404:Active supplier not found.';
+      END IF;
+      UPDATE public.purchase_orders SET supplier_id = (p_data->>'supplierId')::uuid,
+        expected_date = (p_data->>'expectedDate')::date, notes = nullif(p_data->>'notes',''), updated_at = now()
+        WHERE id = po.id RETURNING * INTO po;
+      DELETE FROM public.purchase_order_lines WHERE purchase_order_id = po.id;
+    END IF;
+    IF jsonb_typeof(p_data->'lines') IS DISTINCT FROM 'array' OR jsonb_array_length(p_data->'lines') NOT BETWEEN 1 AND 100 THEN
+      RAISE EXCEPTION 'RESTRO_ERR:400:Provide one to 100 lines.';
+    END IF;
+    FOR item IN SELECT value FROM jsonb_array_elements(p_data->'lines') LOOP
+      item_id := (item->>'ingredientId')::uuid;
+      qty := (item->>'quantity')::numeric;
+      cost := (item->>'unitCostPaise')::integer;
+      IF item_id = ANY(seen) OR qty IS NULL OR qty <= 0 OR qty > 999999999.999
+        OR qty <> round(qty,3) OR cost IS NULL OR cost < 0 THEN
+        RAISE EXCEPTION 'RESTRO_ERR:400:Invalid or duplicate purchase line.';
+      END IF;
+      seen := array_append(seen, item_id);
+      SELECT * INTO ing FROM public.ingredients WHERE id = item_id AND restaurant_id = p_restaurant_id AND is_active;
+      IF NOT FOUND THEN RAISE EXCEPTION 'RESTRO_ERR:404:Active ingredient not found.'; END IF;
+      INSERT INTO public.purchase_order_lines(restaurant_id, purchase_order_id, ingredient_id, ingredient_name, unit, quantity, unit_cost_paise)
+        VALUES (p_restaurant_id, po.id, ing.id, ing.name, ing.unit, qty, cost);
+    END LOOP;
+  ELSIF p_action = 'SUBMIT' THEN
+    IF po.status <> 'DRAFT' THEN RAISE EXCEPTION 'RESTRO_ERR:409:Only drafts can be submitted.'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.suppliers WHERE id = po.supplier_id AND is_active) THEN
+      RAISE EXCEPTION 'RESTRO_ERR:409:Supplier is inactive.';
+    END IF;
+    UPDATE public.purchase_orders SET status = 'SUBMITTED', updated_at = now() WHERE id = po.id RETURNING * INTO po;
+  ELSIF p_action = 'CANCEL' THEN
+    IF po.status NOT IN ('DRAFT','SUBMITTED','PARTIALLY_RECEIVED') THEN
+      RAISE EXCEPTION 'RESTRO_ERR:409:This purchase order cannot be cancelled.';
+    END IF;
+    UPDATE public.purchase_orders SET status = 'CANCELLED', updated_at = now() WHERE id = po.id RETURNING * INTO po;
+  ELSIF p_action = 'RECEIVE' THEN
+    SELECT * INTO receipt FROM public.purchase_receipts WHERE purchase_order_id = po.id AND request_id = (p_data->>'requestId')::uuid;
+    IF FOUND THEN
+      IF receipt.items IS DISTINCT FROM p_data->'items' OR receipt.notes IS DISTINCT FROM nullif(p_data->>'notes','') THEN
+        RAISE EXCEPTION 'RESTRO_ERR:409:Receipt request was already used for different goods.';
+      END IF;
+      RETURN to_jsonb(po);
+    END IF;
+    IF po.status NOT IN ('SUBMITTED','PARTIALLY_RECEIVED') THEN RAISE EXCEPTION 'RESTRO_ERR:409:Order is not open for receiving.'; END IF;
+    IF jsonb_typeof(p_data->'items') IS DISTINCT FROM 'array' OR jsonb_array_length(p_data->'items') NOT BETWEEN 1 AND 100 THEN
+      RAISE EXCEPTION 'RESTRO_ERR:400:Provide receipt items.';
+    END IF;
+    INSERT INTO public.purchase_receipts(restaurant_id, purchase_order_id, request_id, items, notes, received_by)
+      VALUES (p_restaurant_id, po.id, (p_data->>'requestId')::uuid, p_data->'items', nullif(p_data->>'notes',''), p_actor_user_id)
+      RETURNING * INTO receipt;
+    FOR item IN SELECT value FROM jsonb_array_elements(p_data->'items') LOOP
+      item_id := (item->>'lineId')::uuid;
+      qty := (item->>'quantity')::numeric;
+      IF item_id = ANY(seen) OR qty IS NULL OR qty <= 0 OR qty <> round(qty,3) THEN
+        RAISE EXCEPTION 'RESTRO_ERR:400:Invalid or duplicate receipt line.';
+      END IF;
+      seen := array_append(seen, item_id);
+      SELECT * INTO line FROM public.purchase_order_lines WHERE id = item_id AND purchase_order_id = po.id
+        AND restaurant_id = p_restaurant_id FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'RESTRO_ERR:404:Purchase line not found.'; END IF;
+      IF qty > line.quantity - line.received_quantity THEN RAISE EXCEPTION 'RESTRO_ERR:409:Receipt exceeds outstanding quantity.'; END IF;
+      IF length(coalesce(item->>'lotReference',''))>120 THEN
+        RAISE EXCEPTION 'RESTRO_ERR:400:Lot reference is too long.';
+      END IF;
+      PERFORM public.internal_receive_inventory_batch(
+        p_restaurant_id,line.ingredient_id,p_actor_user_id,p_actor_member_id,qty,
+        receipt.id,line.id,line.unit_cost_paise,item->>'lotReference',
+        nullif(item->>'expiresOn','')::date
+      );
+      UPDATE public.purchase_order_lines SET received_quantity = received_quantity + qty WHERE id = line.id;
+    END LOOP;
+    SELECT CASE WHEN bool_and(received_quantity = quantity) THEN 'RECEIVED' ELSE 'PARTIALLY_RECEIVED' END
+      INTO next_status FROM public.purchase_order_lines WHERE purchase_order_id = po.id;
+    UPDATE public.purchase_orders SET status = next_status, updated_at = now() WHERE id = po.id RETURNING * INTO po;
+  ELSE
+    RAISE EXCEPTION 'RESTRO_ERR:400:Unknown purchase order action.';
+  END IF;
+  RETURN to_jsonb(po);
+END;
+$$;
