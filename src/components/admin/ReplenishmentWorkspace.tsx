@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { calculateReplenishmentQuantity, type ReplenishmentSuggestion } from '@/services/inventory/replenishment';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { calculateReplenishmentQuantity, createReplenishmentDrafts, type ReplenishmentSuggestion } from '@/services/inventory/replenishment';
 
-type EditableSuggestion = ReplenishmentSuggestion & { selected: boolean };
+type EditableSuggestion = ReplenishmentSuggestion & { selected: boolean; draftCreated?: boolean };
 
 export function ReplenishmentWorkspace() {
+  const inFlight = useRef(false);
   const [rows, setRows] = useState<EditableSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -35,7 +36,7 @@ export function ReplenishmentWorkspace() {
     return () => clearTimeout(timer);
   }, [load]);
 
-  const selectedRows = useMemo(() => rows.filter((row) => row.selected && row.suggestedQuantity > 0), [rows]);
+  const selectedRows = useMemo(() => rows.filter((row) => row.selected && !row.draftCreated && row.suggestedQuantity > 0), [rows]);
   const rowsWithoutSupplier = rows.filter((row) => !row.supplierId);
   const grouped = useMemo(() => {
     const groups = new Map<string, EditableSuggestion[]>();
@@ -62,13 +63,14 @@ export function ReplenishmentWorkspace() {
   }
 
   async function createDraftOrders() {
-    if (grouped.size === 0) return;
+    if (grouped.size === 0 || inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     setMessage('');
     setError('');
     let created = 0;
     try {
-      for (const [supplierId, items] of grouped) {
+      await createReplenishmentDrafts(grouped, async (supplierId, items) => {
         const response = await fetch('/api/admin/procurement/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -85,14 +87,19 @@ export function ReplenishmentWorkspace() {
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || 'Could not create a draft purchase order.');
+      }, (_supplierId, items) => {
         created += 1;
-      }
+        const ids = new Set(items.map((item) => item.ingredientId));
+        setRows((current) => current.map((row) => ids.has(row.ingredientId)
+          ? { ...row, selected: false, draftCreated: true } : row));
+      });
       setMessage(`Created ${created} draft purchase order${created === 1 ? '' : 's'}. No orders were submitted.`);
-      await load();
+      // Keep confirmed drafts excluded until an explicit refresh.
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create draft purchase orders.');
       if (created > 0) setMessage(`Created ${created} draft purchase order(s) before the error. Review them in Purchase orders.`);
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }
@@ -125,7 +132,7 @@ export function ReplenishmentWorkspace() {
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-800">{message}</p>}
       {rowsWithoutSupplier.length > 0 && <p className="mt-3 text-sm text-amber-700">
-        {rowsWithoutSupplier.length} ingredient(s) have no matching active supplier and cannot be added to a draft PO. Add or correct the supplier on the ingredient first.
+        {rowsWithoutSupplier.length} ingredient(s) have no unique matching active supplier and cannot be added to a draft PO. Add or correct the supplier on the ingredient first.
       </p>}
     </section>
 
@@ -137,15 +144,15 @@ export function ReplenishmentWorkspace() {
         {rows.map((row) => <article key={row.ingredientId} className="rounded-xl border border-neutral-200 bg-white p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <label className="flex min-w-0 items-start gap-3">
-              <input type="checkbox" checked={row.selected} disabled={!row.supplierId || row.suggestedQuantity <= 0}
+              <input type="checkbox" checked={row.selected} disabled={saving || row.draftCreated || !row.supplierId || row.suggestedQuantity <= 0}
                 onChange={(event) => updateRow(row.ingredientId, { selected: event.target.checked })}
                 className="mt-1 h-4 w-4" />
               <span className="min-w-0">
                 <span className="block font-semibold text-neutral-900">{row.ingredientName}</span>
-                <span className="block text-xs text-neutral-500">{row.supplierName ? `Supplier: ${row.supplierName}` : 'No supplier explicitly associated'}</span>
+                <span className="block text-xs text-neutral-500">{row.supplierMatchAmbiguous ? 'Ambiguous supplier name — correct supplier records before ordering' : row.supplierName ? `Supplier: ${row.supplierName}` : 'No supplier explicitly associated'}</span>
               </span>
             </label>
-            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">Low stock</span>
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">{row.draftCreated ? 'Draft created' : 'Low stock'}</span>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -165,13 +172,13 @@ export function ReplenishmentWorkspace() {
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="mb-1 block text-neutral-600">Target stock ({row.unit})</span>
-              <input type="number" min={0} step="0.001" value={row.targetQuantity}
+              <input type="number" disabled={saving || row.draftCreated} min={0} step="0.001" value={row.targetQuantity}
                 onChange={(event) => updateRow(row.ingredientId, { targetQuantity: Math.max(0, Number(event.target.value)) })}
                 className="w-full rounded-lg border border-neutral-300 px-3 py-2" />
             </label>
             <div className="text-sm">
               <span className="mb-1 block text-neutral-600">Suggested purchase quantity ({row.unit})</span>
-              <input type="number" min={0} step="0.001" value={row.suggestedQuantity}
+              <input type="number" disabled={saving || row.draftCreated} min={0} step="0.001" value={row.suggestedQuantity}
                 onChange={(event) => updateRow(row.ingredientId, { suggestedQuantity: Math.max(0, Number(event.target.value)) })}
                 className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-semibold" />
               <p className="mt-1 text-xs text-neutral-500">Editable quantity; initially calculated as target − current stock − outstanding open PO quantity.</p>
