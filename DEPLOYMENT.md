@@ -73,3 +73,7 @@ The endpoint does not create a scheduler by itself. Recurring delivery starts on
 - [ ] `npm run build` succeeds cleanly.
 - [ ] `/api/health` reports `database: true` and `supabase: true`.
 - [ ] Test owner registration (`/register`) with verified email, table QR scan (`/r/<slug>/table/<token>`), kitchen KDS transition (`/kitchen`), floor cash confirmation (`/staff`), and receipt PDF download (`/api/receipts/<id>/pdf`).
+
+### Analytics report delivery recovery
+
+Only definite pre-send failures are retried, up to three attempts. An SMTP error with uncertain acceptance, or a worker that remains PROCESSING for more than 15 minutes, is recorded as UNKNOWN and is not automatically resent. Inspect provider delivery logs and the occurrence record before any manual recovery. Do not reset UNKNOWN to FAILED without confirming that the provider did not accept the message. SMTP cannot guarantee exactly-once delivery. Subsequent scheduled occurrences continue normally. Apply the updated 00015 migration before enabling the worker; environments that already applied an earlier draft of 00015 must update the delivery status check constraint to allow UNKNOWN.
