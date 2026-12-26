@@ -36,7 +36,7 @@ export function ReplenishmentWorkspace() {
   }, [load]);
 
   const selectedRows = useMemo(() => rows.filter((row) => row.selected && row.suggestedQuantity > 0), [rows]);
-  const selectedWithoutSupplier = selectedRows.filter((row) => !row.supplierId);
+  const rowsWithoutSupplier = rows.filter((row) => !row.supplierId);
   const grouped = useMemo(() => {
     const groups = new Map<string, EditableSuggestion[]>();
     for (const row of selectedRows) {
@@ -124,8 +124,8 @@ export function ReplenishmentWorkspace() {
       </div>
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-800">{message}</p>}
-      {selectedWithoutSupplier.length > 0 && <p className="mt-3 text-sm text-amber-700">
-        {selectedWithoutSupplier.length} selected item(s) have no matching active supplier. Add or correct the supplier on the ingredient before creating a draft PO.
+      {rowsWithoutSupplier.length > 0 && <p className="mt-3 text-sm text-amber-700">
+        {rowsWithoutSupplier.length} ingredient(s) have no matching active supplier and cannot be added to a draft PO. Add or correct the supplier on the ingredient first.
       </p>}
     </section>
 
