@@ -3,18 +3,10 @@ import 'server-only';
 import { DomainError } from '@/lib/errors';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { getEffectivePermissions, type MemberRole } from '@/lib/permissions/rbac';
-
-export type FeedbackFollowUpStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'DISMISSED';
-
-const transitions: Record<FeedbackFollowUpStatus, FeedbackFollowUpStatus[]> = {
-  OPEN: ['IN_PROGRESS', 'DISMISSED'],
-  IN_PROGRESS: ['OPEN', 'RESOLVED', 'DISMISSED'],
-  RESOLVED: ['OPEN'],
-  DISMISSED: ['OPEN'],
-};
+import { canTransitionFeedbackFollowUp, isFeedbackFollowUpStatus, type FeedbackFollowUpStatus } from '@/services/feedback/follow-up-logic';
 
 function assertStatus(value: unknown): asserts value is FeedbackFollowUpStatus {
-  if (!['OPEN', 'IN_PROGRESS', 'RESOLVED', 'DISMISSED'].includes(String(value))) {
+  if (!isFeedbackFollowUpStatus(value)) {
     throw new DomainError('Invalid follow-up status.', 400);
   }
 }
@@ -91,7 +83,7 @@ export async function updateFeedbackFollowUp(actor: {
   if (input.status !== undefined) {
     assertStatus(input.status);
     if (input.status !== followUp.status) {
-      if (!transitions[followUp.status as FeedbackFollowUpStatus].includes(input.status)) {
+      if (!canTransitionFeedbackFollowUp(followUp.status as FeedbackFollowUpStatus, input.status)) {
         throw new DomainError(`Cannot move feedback follow-up from ${followUp.status} to ${input.status}.`, 409);
       }
       const resolvedAt = input.status === 'RESOLVED' ? new Date().toISOString() : null;
