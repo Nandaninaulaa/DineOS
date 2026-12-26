@@ -155,7 +155,9 @@ describe('batch inventory and expiry accounting',()=>{
   it('backfills opening balance without assumed received or expiry dates',async()=>{
     const lots=await batches();
     expect(lots).toHaveLength(1);
-    expect(lots[0]).toMatchObject({source:'LEGACY',expires_on:null,received_quantity:8,remaining_quantity:8});
+    expect(lots[0]).toMatchObject({source:'LEGACY',expires_on:null});
+    expect(Number(lots[0].received_quantity)).toBe(8);
+    expect(Number(lots[0].remaining_quantity)).toBe(8);
     expect(await totalBatches()).toBe(await stock());
   });
 
@@ -224,7 +226,7 @@ describe('batch inventory and expiry accounting',()=>{
     expect(await stock()).toBe(12);
     await expect(waste(bad.id,2,other)).rejects.toThrow('permission');
     await waste(bad.id,2);
-    expect((await batches()).find(b=>b.id===bad.id)?.remaining_quantity).toBe(2);
+    expect(Number((await batches()).find(b=>b.id===bad.id)?.remaining_quantity)).toBe(2);
     expect(await stock()).toBe(10);
     expect(await totalBatches()).toBe(10);
     const {rows}=await db.query<{quantity_delta:string|number}>(
