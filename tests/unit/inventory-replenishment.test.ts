@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildReplenishmentSuggestions,
   calculateReplenishmentQuantity,
+  createReplenishmentDrafts,
 } from '@/services/inventory/replenishment';
 
 const ingredient = {
@@ -161,4 +162,39 @@ describe('replenishment suggestions', () => {
     expect(calculateReplenishmentQuantity(12.5, 2.125, 3.25)).toBe(7.125);
     expect(calculateReplenishmentQuantity(4, 2, 3)).toBe(0);
   });
+});
+
+it('rejects ambiguous normalized supplier names regardless of input order', () => {
+  const duplicate = { id: 'supplier-b', name: ' dairy HOUSE ' };
+  for (const candidates of [[...suppliers, duplicate], [duplicate, ...suppliers]]) {
+    const [suggestion] = buildReplenishmentSuggestions({
+      ingredients: [ingredient], inventory: [stock], suppliers: candidates,
+      openOrderLines: [], usage: [],
+    });
+    expect(suggestion.supplierId).toBeNull();
+    expect(suggestion.supplierMatchAmbiguous).toBe(true);
+  }
+});
+
+it('retries only unconfirmed supplier groups after a partial failure', async () => {
+  const pending = new Map([['a', ['ingredient-a']], ['b', ['ingredient-b']], ['c', ['ingredient-c']]]);
+  const attempts: string[] = [];
+  const confirmed: string[] = [];
+  let fail = true;
+  const create = async (supplierId: string) => {
+    attempts.push(supplierId);
+    if (supplierId === 'b' && fail) throw new Error('Draft rejected');
+  };
+  const onCreated = (supplierId: string) => {
+    confirmed.push(supplierId);
+    pending.delete(supplierId);
+  };
+  await expect(createReplenishmentDrafts(new Map(pending), create, onCreated)).rejects.toThrow('Draft rejected');
+  expect(confirmed).toEqual(['a']);
+  expect([...pending.keys()]).toEqual(['b', 'c']);
+  fail = false;
+  await createReplenishmentDrafts(new Map(pending), create, onCreated);
+  expect(attempts).toEqual(['a', 'b', 'b', 'c']);
+  expect(confirmed).toEqual(['a', 'b', 'c']);
+  expect(pending.size).toBe(0);
 });
