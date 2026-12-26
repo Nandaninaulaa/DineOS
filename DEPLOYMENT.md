@@ -53,7 +53,7 @@ Set the following in Vercel Project Settings → Environment Variables:
 
 ## 5. Recurring Analytics Email Reports
 
-1. Apply `supabase/migrations/00015_recurring_analytics_reports.sql` after the existing migrations.
+1. Ensure migrations `00002` through `00014` have been applied in numeric order, then apply `supabase/migrations/00015_recurring_analytics_reports.sql`.
 2. Configure `CRON_SECRET` in the deployment environment. Use a unique random value and keep it server-only.
 3. Configure an external scheduler (for example, Vercel Cron or a trusted uptime scheduler) to send an authenticated **GET** request every five minutes to:
    `https://your-domain.com/api/cron/analytics-reports`
