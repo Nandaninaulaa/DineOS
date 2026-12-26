@@ -39,7 +39,7 @@ describe('nextRunAfter', () => {
     const next = nextRunAfter(new Date('2026-12-26T00:00:00.000Z'), {
       frequency: 'WEEKLY', send_time: '09:00:00', weekday: 1, month_day: null, timezone: 'Asia/Kolkata',
     });
-    expect(next.toISOString()).toBe('2026-12-27T03:30:00.000Z');
+    expect(next.toISOString()).toBe('2026-12-28T03:30:00.000Z');
   });
 
   it('moves monthly schedules to the next month when the configured day has passed', () => {
