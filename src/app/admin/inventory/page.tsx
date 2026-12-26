@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { compatibleCostUnits, convertQuantity } from '@/services/inventory/margins';
 import { BookOpen, Download, History, Package, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   Badge,
@@ -89,7 +91,7 @@ export default function AdminInventoryPage() {
   const [recipeDishId, setRecipeDishId] = useState('');
   const [recipeInstructions, setRecipeInstructions] = useState('');
   const [recipeLines, setRecipeLines] = useState<
-    Array<{ ingredientId: string; quantityRequired: string }>
+    Array<{ ingredientId: string; quantityRequired: string; quantityUnit: string }>
   >([]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -193,13 +195,14 @@ export default function AdminInventoryPage() {
         existing.ingredients.map((ri) => ({
           ingredientId: ri.ingredientId,
           quantityRequired: ri.quantityRequired,
+          quantityUnit: ri.unit.trim().toLowerCase(),
         }))
       );
     } else {
       setRecipeDishId(menuItems[0]?.id || '');
       setRecipeInstructions('');
       setRecipeLines(
-        ingredients[0] ? [{ ingredientId: ingredients[0].id, quantityRequired: '0.200' }] : []
+        ingredients[0] ? [{ ingredientId: ingredients[0].id, quantityRequired: '0.200', quantityUnit: ingredients[0].unit.trim().toLowerCase() }] : []
       );
     }
     setRecipeOpen(true);
@@ -218,6 +221,7 @@ export default function AdminInventoryPage() {
           ingredients: recipeLines.map((l) => ({
             ingredientId: l.ingredientId,
             quantityRequired: Number(l.quantityRequired),
+            quantityUnit: l.quantityUnit,
           })),
         }),
       });
@@ -297,6 +301,9 @@ export default function AdminInventoryPage() {
             <Download className="h-4 w-4" strokeWidth={1.75} />
             Export stock CSV
           </Button>
+          <Link href="/admin/menu-margins" className="inline-flex min-h-10 items-center rounded-lg border border-[#171717]/15 bg-white px-3.5 py-2 text-xs font-semibold text-[#171717] hover:bg-[#fafafa]">
+            Profit margins
+          </Link>
           <Button variant="outline" onClick={() => openRecipeModal()} disabled={menuItems.length === 0}>
             <BookOpen className="h-4 w-4" strokeWidth={1.75} />
             Configure recipe
@@ -679,23 +686,33 @@ export default function AdminInventoryPage() {
                   ingredients[0] &&
                   setRecipeLines((prev) => [
                     ...prev,
-                    { ingredientId: ingredients[0].id, quantityRequired: '0.100' },
+                    { ingredientId: ingredients[0].id, quantityRequired: '0.100', quantityUnit: ingredients[0].unit.trim().toLowerCase() },
                   ])
                 }
               >
                 Add row
               </Button>
             </div>
+            <p className="text-xs text-[#737373]">
+              Recipe quantities are converted to each ingredient stock unit before saving,
+              so stock deductions and cost estimates use the same units.
+            </p>
             {recipeLines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-3 gap-2 items-center">
+              <div key={idx} className="grid grid-cols-2 gap-2 items-center sm:grid-cols-4">
                 <select
                   value={line.ingredientId}
                   onChange={(e) =>
                     setRecipeLines((prev) =>
-                      prev.map((l, i) => (i === idx ? { ...l, ingredientId: e.target.value } : l))
+                      prev.map((l, i) => (i === idx ? {
+                        ...l,
+                        ingredientId: e.target.value,
+                        quantityUnit: ingredients.find((ing) => ing.id === e.target.value)?.unit.trim().toLowerCase() ?? l.quantityUnit,
+                        quantityRequired: '0.100',
+                      } : l))
                     )
                   }
-                  className="col-span-2 h-9 rounded-lg border border-[#171717]/15 px-2 text-xs"
+                  aria-label={`Ingredient ${idx + 1}`}
+                  className="col-span-2 h-9 min-w-0 rounded-lg border border-[#171717]/15 px-2 text-xs"
                 >
                   {ingredients.map((ing) => (
                     <option key={ing.id} value={ing.id}>
@@ -707,6 +724,7 @@ export default function AdminInventoryPage() {
                   type="number"
                   step="0.001"
                   min="0.001"
+                  aria-label={`Quantity ${idx + 1}`}
                   value={line.quantityRequired}
                   onChange={(e) =>
                     setRecipeLines((prev) =>
@@ -715,8 +733,28 @@ export default function AdminInventoryPage() {
                       )
                     )
                   }
-                  className="h-9 rounded-lg border border-[#171717]/15 px-2 text-xs font-mono"
+                  className="h-9 min-w-0 rounded-lg border border-[#171717]/15 px-2 text-xs font-mono"
                 />
+                <select
+                  value={line.quantityUnit}
+                  aria-label={`Quantity unit ${idx + 1}`}
+                  onChange={(event) => {
+                    const nextUnit = event.target.value;
+                    setRecipeLines((prev) => prev.map((entry, i) => {
+                      if (i !== idx) return entry;
+                      const equivalent = convertQuantity(Number(entry.quantityRequired), entry.quantityUnit, nextUnit);
+                      return {
+                        ...entry,
+                        quantityUnit: nextUnit,
+                        quantityRequired: equivalent === null ? entry.quantityRequired : String(Number(equivalent.toFixed(6))),
+                      };
+                    }));
+                  }}
+                  className="h-9 min-w-0 rounded-lg border border-[#171717]/15 bg-white px-2 text-xs"
+                >
+                  {compatibleCostUnits(ingredients.find((ing) => ing.id === line.ingredientId)?.unit ?? line.quantityUnit)
+                    .map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                </select>
               </div>
             ))}
           </div>
