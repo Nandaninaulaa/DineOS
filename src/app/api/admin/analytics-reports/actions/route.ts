@@ -15,7 +15,7 @@ export async function PATCH(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.ANALYTICS_VIEW);
     const user = await requireAuth();
-    if (!user.emailConfirmedAt) throw new DomainError('Verify your account email before managing scheduled reports.', 403);
+    if (actor.authMethod !== 'SUPABASE' || user.id !== actor.userId || !user.emailConfirmedAt) throw new DomainError('Sign in with the verified account that owns this restaurant membership to manage scheduled reports.', 403);
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: 'Invalid schedule action.' }, { status: 400 });
     return NextResponse.json({ result: await mutateReportSchedule(actor.restaurantId, parsed.data.id, parsed.data.action) });
