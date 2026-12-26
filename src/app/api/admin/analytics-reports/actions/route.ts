@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireRestaurantAccess } from '@/lib/auth/session';
+import { requireAuth, requireRestaurantAccess } from '@/lib/auth/session';
+import { DomainError } from '@/lib/errors';
 import { jsonError } from '@/lib/http/responses';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
 import { mutateReportSchedule } from '@/services/analytics-reports';
@@ -13,6 +14,8 @@ const bodySchema = z.object({
 export async function PATCH(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.ANALYTICS_VIEW);
+    const user = await requireAuth();
+    if (!user.emailConfirmedAt) throw new DomainError('Verify your account email before managing scheduled reports.', 403);
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: 'Invalid schedule action.' }, { status: 400 });
     return NextResponse.json({ result: await mutateReportSchedule(actor.restaurantId, parsed.data.id, parsed.data.action) });
