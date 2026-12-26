@@ -171,8 +171,10 @@ export function ReplenishmentWorkspace() {
             </label>
             <div className="text-sm">
               <span className="mb-1 block text-neutral-600">Suggested purchase quantity ({row.unit})</span>
-              <p className="rounded-lg bg-neutral-50 px-3 py-2 font-semibold">{row.suggestedQuantity}</p>
-              <p className="mt-1 text-xs text-neutral-500">Target − current stock − outstanding open PO quantity</p>
+              <input type="number" min={0} step="0.001" value={row.suggestedQuantity}
+                onChange={(event) => updateRow(row.ingredientId, { suggestedQuantity: Math.max(0, Number(event.target.value)) })}
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-semibold" />
+              <p className="mt-1 text-xs text-neutral-500">Editable quantity; initially calculated as target − current stock − outstanding open PO quantity.</p>
             </div>
           </div>
         </article>)}
