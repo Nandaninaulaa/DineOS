@@ -55,6 +55,20 @@ function localDateTimeToUtc(date: string, time: string, timeZone: string): Date 
   }
   const final = localParts(new Date(candidate), timeZone);
   if (final.year !== year || final.month !== month || final.day !== day || final.hour !== hour || final.minute !== minute) {
+    // A spring-forward transition can skip the configured wall-clock time.
+    // Move to the first valid minute later on that same local date.
+    let best: { instant: number; minute: number } | null = null;
+    const desiredMinute = hour * 60 + minute;
+    for (let offset = -180; offset <= 180; offset += 1) {
+      const instant = candidate + offset * 60_000;
+      const p = localParts(new Date(instant), timeZone);
+      const localMinute = p.hour * 60 + p.minute;
+      if (p.year !== year || p.month !== month || p.day !== day || localMinute < desiredMinute) continue;
+      if (!best || localMinute < best.minute || (localMinute === best.minute && instant < best.instant)) {
+        best = { instant, minute: localMinute };
+      }
+    }
+    if (best) return new Date(best.instant);
     throw new DomainError('The selected local time does not exist in this timezone.', 400);
   }
   return new Date(candidate);
