@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, Spinner } from '@/components/ui/primitives';
-import { calculateDailyWorkedMinutes, calculateWorkedMinutes, restaurantDateKey } from '@/services/attendance/logic';
+import { calculateDailyWorkedMinutes, calculateWorkedMinutes, filterAttendanceForMember, restaurantDateKey } from '@/services/attendance/logic';
 
 type BreakInterval = { startedAt: string; endedAt: string | null };
 type AttendanceRecord = {
@@ -27,7 +27,7 @@ function durationLabel(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
+export function AttendanceDashboard({ canReview, memberId }: { canReview: boolean; memberId: string }) {
   const { toast } = useToast();
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [timezone, setTimezone] = useState('UTC');
@@ -62,20 +62,23 @@ export function AttendanceDashboard({ canReview }: { canReview: boolean }) {
     return () => window.clearTimeout(timer);
   }, [refresh, toast]);
 
-  const ownActive = records.find((record) => record.clockOutAt === null);
+  // Managers can review every restaurant record on the admin page, but the staff
+  // self-service page must only use the authenticated member's records.
+  const scopedRecords = canReview ? records : filterAttendanceForMember(records, memberId);
+  const ownActive = scopedRecords.find((record) => record.clockOutAt === null);
   const dailyMap = useMemo(() => {
     const grouped = new Map<string, number>();
-    records.forEach((record) => {
+    scopedRecords.forEach((record) => {
       calculateDailyWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks, timezone)
         .forEach((minutes, day) => grouped.set(day, (grouped.get(day) || 0) + minutes));
     });
     return grouped;
-  }, [records, timezone]);
+  }, [scopedRecords, timezone]);
   const daily = Array.from(dailyMap.entries())
     .filter(([day]) => day >= fromDate && day <= toDate)
     .sort(([a], [b]) => b.localeCompare(a));
   const periodMinutes = daily.reduce((sum, [, minutes]) => sum + minutes, 0);
-  const visibleRecords = records.filter((record) =>
+  const visibleRecords = scopedRecords.filter((record) =>
     Array.from(calculateDailyWorkedMinutes(record.clockInAt, record.clockOutAt, record.breaks, timezone).keys())
       .some((day) => day >= fromDate && day <= toDate)
   );
