@@ -12,7 +12,7 @@ Attendance records represent actual clock events and are intentionally separate 
 
 ## Corrections and audit
 
-Managers and owners can correct clock-in/clock-out timestamps only within their active restaurant. Each correction requires a reason and is persisted with before/after snapshots in `staff_attendance_audit` in the same database transaction.
+Managers and owners can correct clock-in/clock-out timestamps only within their active restaurant. Each correction requires a reason and is persisted with before/after snapshots in `staff_attendance_audit` in the same database transaction. Corrected shift boundaries must contain every recorded break interval; corrections that move clock-in after a break starts or clock-out before a break ends are rejected without changing the attendance record or audit trail.
 
 ## Timezone and summaries
 
