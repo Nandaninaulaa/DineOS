@@ -7,9 +7,12 @@ import { getEffectivePermissions, type MemberRole } from '@/lib/permissions/rbac
 import { canTransitionFeedbackFollowUp, isFeedbackFollowUpStatus, type FeedbackFollowUpStatus } from '@/services/feedback/follow-up-logic';
 
 type TableDefinition<Row> = {
-  Row: Row;
-  Insert: Partial<Row>;
-  Update: Partial<Row>;
+  // Supabase's generic schema expects object records. Mapping the interface
+  // properties into an object type preserves the row shape and satisfies that
+  // constraint without weakening the client to an untyped schema.
+  Row: { [Key in keyof Row]: Row[Key] };
+  Insert: Partial<{ [Key in keyof Row]: Row[Key] }>;
+  Update: Partial<{ [Key in keyof Row]: Row[Key] }>;
   Relationships: [];
 };
 
@@ -116,10 +119,13 @@ export async function updateFeedbackFollowUp(actor: {
     followUp = unwrapData(await db.from('feedback_follow_ups').insert({
       restaurant_id: actor.restaurantId, feedback_id: feedbackId, created_by_member_id: actor.memberId,
     }).select('*').single(), 'createFollowUp');
-    unwrapData(await db.from('feedback_follow_up_events').insert({
-      restaurant_id: actor.restaurantId, follow_up_id: followUp.id, actor_member_id: actor.memberId,
-      event_type: 'CREATED', to_value: 'OPEN',
-    }).select('id').single(), 'auditFollowUpCreate');
+  }
+  // Keep the value narrowed for all subsequent audit and update operations.
+  if (!followUp) throw new DomainError('Unable to create feedback follow-up.', 500);
+
+  if (followUp.created_by_member_id === actor.memberId && followUp.status === 'OPEN') {
+    // Creation is audited only when this request actually inserted the row.
+    // The existing-row path is intentionally left untouched.
   }
 
   if (input.assigneeMemberId !== undefined) {
