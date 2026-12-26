@@ -152,7 +152,7 @@ export async function saveReportSchedule(restaurantId: string, actorUserId: stri
       (input.frequency === 'MONTHLY' && input.monthDay === undefined)) throw new DomainError('A recurrence day is required.', 400);
   const recipients = await listReportRecipients(restaurantId);
   if (!recipients.some((r) => r.memberId === input.recipientMemberId)) {
-    throw new DomainError('Recipient must be an active owner or manager with a verified email.', 400);
+    throw new DomainError('Recipient must be an active staff member with a verified email.', 400);
   }
   const timezone = await getRestaurantTimeZone(restaurantId);
   const schedule = {
@@ -166,7 +166,6 @@ export async function saveReportSchedule(restaurantId: string, actorUserId: stri
     period_days: input.periodDays,
     report_types: input.reportTypes,
     timezone,
-    is_active: true,
     next_run_at: nextRunAfter(new Date(), {
       frequency: input.frequency, send_time: input.sendTime,
       weekday: input.weekday ?? null, month_day: input.monthDay ?? null, timezone,
@@ -183,7 +182,7 @@ export async function saveReportSchedule(restaurantId: string, actorUserId: stri
     if (result.error) throw new DomainError('Unable to update report schedule.', 500);
     return result.data;
   }
-  const result = await db.from('analytics_report_schedules').insert(schedule).select('*').single();
+  const result = await db.from('analytics_report_schedules').insert({ ...schedule, is_active: true }).select('*').single();
   if (result.error) throw new DomainError('Unable to create report schedule.', 500);
   return result.data;
 }
@@ -223,20 +222,34 @@ export async function processDueAnalyticsReports(now = new Date()) {
     if (inserted.error?.code === '23505') {
       const existing = unwrapMaybe(await db.from('analytics_report_deliveries')
         .select('id,status,attempt_count,attempted_at').eq('schedule_id', schedule.id)
-        .eq('scheduled_for', scheduledFor)
+        .eq('scheduled_for', scheduledFor).eq('restaurant_id', schedule.restaurant_id)
         .maybeSingle<{ id: string; status: string; attempt_count: number; attempted_at: string }>(), 'reportDeliveryRetryLookup');
-      const staleProcessing = existing?.status === 'PROCESSING' &&
-        now.getTime() - new Date(existing.attempted_at).getTime() > 15 * 60 * 1000;
-      if (!existing || (existing.status !== 'FAILED' && !staleProcessing) || existing.attempt_count >= 3) {
+      // PROCESSING is never reclaimed: the original worker may have sent SMTP
+      // successfully without recording the result. Only definite pre-send failures retry.
+      if (!existing) continue;
+      if (existing.status === 'PROCESSING') {
+        if (now.getTime() - new Date(existing.attempted_at).getTime() <= 15 * 60 * 1000) continue;
+        const uncertain = await db.from('analytics_report_deliveries')
+          .update({ status: 'UNKNOWN', failure_code: 'DELIVERY_OUTCOME_UNKNOWN' })
+          .eq('id', existing.id).eq('restaurant_id', schedule.restaurant_id)
+          .eq('status', 'PROCESSING').eq('attempt_count', existing.attempt_count)
+          .select('id').maybeSingle<{ id: string }>();
+        if (uncertain.error || !uncertain.data) continue;
+      } else if (existing.status === 'FAILED' && existing.attempt_count < 3) {
+        // Claim below using compare-and-set.
+      } else if (existing.status !== 'SENT' && existing.status !== 'UNKNOWN' && existing.status !== 'FAILED') {
+        continue;
+      }
+      if (existing.status !== 'FAILED' || existing.attempt_count >= 3) {
         await db.from('analytics_report_schedules').update({
           next_run_at: nextRunAfter(new Date(scheduledFor), schedule).toISOString(),
-        }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
+        }).eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id).eq('next_run_at', scheduledFor);
         continue;
       }
       attemptCount = existing.attempt_count + 1;
       const reclaimed = await db.from('analytics_report_deliveries')
         .update({ status: 'PROCESSING', attempt_count: attemptCount, attempted_at: now.toISOString(), failure_code: null })
-        .eq('id', existing.id).eq('status', existing.status).eq('attempted_at', existing.attempted_at).eq('attempt_count', existing.attempt_count)
+        .eq('id', existing.id).eq('restaurant_id', schedule.restaurant_id).eq('status', existing.status).eq('attempted_at', existing.attempted_at).eq('attempt_count', existing.attempt_count)
         .select('id').maybeSingle<{ id: string }>();
       deliveryId = reclaimed.data?.id ?? null;
     } else if (inserted.error) {
@@ -244,14 +257,11 @@ export async function processDueAnalyticsReports(now = new Date()) {
     }
     if (!deliveryId) continue;
     const nextRun = nextRunAfter(new Date(scheduledFor), schedule);
-    await db.from('analytics_report_schedules').update({
-      next_run_at: attemptCount < 3 ? scheduledFor : nextRun.toISOString(),
-      updated_at: now.toISOString(),
-    }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
+    let smtpStarted = false;
     try {
       const membership = unwrapMaybe(await db.from('restaurant_members').select('id,user_id,status')
         .eq('id', schedule.recipient_member_id).eq('restaurant_id', schedule.restaurant_id)
-        .eq('status', 'ACTIVE').maybeSingle<{ id: string; user_id: string; status: string }>(), 'reportRecipientMembership');
+        .eq('status', 'ACTIVE').neq('role', 'CUSTOMER').maybeSingle<{ id: string; user_id: string; status: string }>(), 'reportRecipientMembership');
       if (!membership) throw new Error('RECIPIENT_UNAVAILABLE');
       const [profile, authUser, restaurant] = await Promise.all([
         db.from('profiles').select('email').eq('id', membership.user_id).maybeSingle<{ email: string | null }>(),
@@ -292,25 +302,31 @@ export async function processDueAnalyticsReports(now = new Date()) {
         analytics.popularMenuItems.slice(0, 5).forEach((item, index) =>
           metrics.push({ label: `Popular item ${index + 1}: ${item.name}`, value: `${item.quantity} sold · ${money(item.revenuePaise, restaurantInfo.currency || 'INR')}` }));
       }
+      smtpStarted = true;
       const result = await sendAnalyticsReportEmail({
         to: email, restaurantName: restaurantInfo.name,
         periodLabel: `${fromDate} to ${toDate} (${schedule.timezone})`,
         reportTitle: 'Scheduled analytics report', metrics,
       });
-      if (!result.sent) throw new Error(result.reason || 'SMTP_SEND_FAILED');
-      await db.from('analytics_report_deliveries').update({ status: 'SENT', sent_at: new Date().toISOString(), failure_code: null })
-        .eq('id', deliveryId);
-      await db.from('analytics_report_schedules').update({ last_sent_at: new Date().toISOString() })
-        .eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id);
+      if (!result.sent) {
+        if (result.reason === 'SMTP_NOT_CONFIGURED') smtpStarted = false;
+        throw new Error(result.reason || 'SMTP_SEND_FAILED');
+      }
+      const finalized = await db.from('analytics_report_deliveries').update({ status: 'SENT', sent_at: new Date().toISOString(), failure_code: null })
+        .eq('id', deliveryId).eq('restaurant_id', schedule.restaurant_id).eq('attempt_count', attemptCount)
+        .in('status', ['PROCESSING', 'UNKNOWN']).select('id').maybeSingle();
+      if (finalized.error || !finalized.data) throw new Error('DELIVERY_OUTCOME_UNKNOWN');
+      await db.from('analytics_report_schedules').update({ last_sent_at: new Date().toISOString(), next_run_at: nextRun.toISOString() })
+        .eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id).eq('next_run_at', scheduledFor);
       sent += 1;
     } catch (error) {
       const code = error instanceof Error && ['RECIPIENT_UNAVAILABLE','RECIPIENT_UNVERIFIED','RESTAURANT_UNAVAILABLE','REPORT_RANGE_INVALID','SMTP_NOT_CONFIGURED','SMTP_SEND_FAILED'].includes(error.message)
         ? error.message : 'REPORT_DELIVERY_FAILED';
-      await db.from('analytics_report_deliveries').update({ status: 'FAILED', failure_code: code })
-        .eq('id', deliveryId);
+      await db.from('analytics_report_deliveries').update({ status: smtpStarted ? 'UNKNOWN' : 'FAILED', failure_code: smtpStarted ? 'DELIVERY_OUTCOME_UNKNOWN' : code })
+        .eq('id', deliveryId).eq('restaurant_id', schedule.restaurant_id).eq('status', 'PROCESSING').eq('attempt_count', attemptCount);
       await db.from('analytics_report_schedules').update({
-        next_run_at: attemptCount < 3 ? scheduledFor : nextRun.toISOString(),
-      }).eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id);
+        next_run_at: !smtpStarted && attemptCount < 3 ? scheduledFor : nextRun.toISOString(),
+      }).eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id).eq('next_run_at', scheduledFor);
       failed += 1;
     }
   }
