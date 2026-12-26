@@ -35,7 +35,12 @@ export function AnalyticsReportSchedules() {
     if (!recipientMemberId && body.recipients?.[0]) setRecipientMemberId(body.recipients[0].memberId);
   }, [recipientMemberId]);
 
-  useEffect(() => { void load().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Unable to load schedules.')); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Unable to load schedules.'));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   const toggleType = (type: string) => setReportTypes((current) =>
     current.includes(type) ? current.filter((item) => item !== type) : [...current, type]);
