@@ -210,17 +210,36 @@ export async function processDueAnalyticsReports(now = new Date()) {
       schedule_id: schedule.id, restaurant_id: schedule.restaurant_id,
       scheduled_for: scheduledFor, status: 'PROCESSING', attempt_count: 1,
     }).select('id').maybeSingle<{ id: string }>();
-    // A unique (schedule_id, scheduled_for) key makes concurrent cron invocations idempotent.
+    // Unique occurrence keys prevent duplicate sends. Failed deliveries are
+    // reclaimed with compare-and-set and retried no more than three times.
+    let deliveryId: string | null = inserted.data?.id ?? null;
+    let attemptCount = 1;
     if (inserted.error?.code === '23505') {
-      await db.from('analytics_report_schedules').update({
-        next_run_at: nextRunAfter(new Date(scheduledFor), schedule).toISOString(),
-      }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
+      const existing = unwrapMaybe(await db.from('analytics_report_deliveries')
+        .select('id,status,attempt_count').eq('schedule_id', schedule.id)
+        .eq('scheduled_for', scheduledFor)
+        .maybeSingle<{ id: string; status: string; attempt_count: number }>(), 'reportDeliveryRetryLookup');
+      if (!existing || existing.status !== 'FAILED' || existing.attempt_count >= 3) {
+        await db.from('analytics_report_schedules').update({
+          next_run_at: nextRunAfter(new Date(scheduledFor), schedule).toISOString(),
+        }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
+        continue;
+      }
+      attemptCount = existing.attempt_count + 1;
+      const reclaimed = await db.from('analytics_report_deliveries')
+        .update({ status: 'PROCESSING', attempt_count: attemptCount, attempted_at: now.toISOString(), failure_code: null })
+        .eq('id', existing.id).eq('status', 'FAILED').eq('attempt_count', existing.attempt_count)
+        .select('id').maybeSingle<{ id: string }>();
+      deliveryId = reclaimed.data?.id ?? null;
+    } else if (inserted.error) {
       continue;
     }
-    if (inserted.error || !inserted.data) continue;
+    if (!deliveryId) continue;
     const nextRun = nextRunAfter(new Date(scheduledFor), schedule);
-    await db.from('analytics_report_schedules').update({ next_run_at: nextRun.toISOString(), updated_at: now.toISOString() })
-      .eq('id', schedule.id).eq('next_run_at', scheduledFor);
+    await db.from('analytics_report_schedules').update({
+      next_run_at: attemptCount < 3 ? scheduledFor : nextRun.toISOString(),
+      updated_at: now.toISOString(),
+    }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
     try {
       const membership = unwrapMaybe(await db.from('restaurant_members').select('id,user_id,status')
         .eq('id', schedule.recipient_member_id).eq('restaurant_id', schedule.restaurant_id)
@@ -271,7 +290,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
       });
       if (!result.sent) throw new Error(result.reason || 'SMTP_SEND_FAILED');
       await db.from('analytics_report_deliveries').update({ status: 'SENT', sent_at: new Date().toISOString(), failure_code: null })
-        .eq('id', inserted.data.id);
+        .eq('id', deliveryId);
       await db.from('analytics_report_schedules').update({ last_sent_at: new Date().toISOString() })
         .eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id);
       sent += 1;
@@ -279,7 +298,10 @@ export async function processDueAnalyticsReports(now = new Date()) {
       const code = error instanceof Error && ['RECIPIENT_UNAVAILABLE','RECIPIENT_UNVERIFIED','RESTAURANT_UNAVAILABLE','REPORT_RANGE_INVALID','SMTP_NOT_CONFIGURED','SMTP_SEND_FAILED'].includes(error.message)
         ? error.message : 'REPORT_DELIVERY_FAILED';
       await db.from('analytics_report_deliveries').update({ status: 'FAILED', failure_code: code })
-        .eq('id', inserted.data.id);
+        .eq('id', deliveryId);
+      await db.from('analytics_report_schedules').update({
+        next_run_at: attemptCount < 3 ? scheduledFor : nextRun.toISOString(),
+      }).eq('id', schedule.id).eq('restaurant_id', schedule.restaurant_id);
       failed += 1;
     }
   }
