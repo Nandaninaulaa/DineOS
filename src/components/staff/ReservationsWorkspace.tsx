@@ -164,7 +164,7 @@ export function ReservationsWorkspace() {
         <div>
           <h2 className="text-lg font-semibold">Live walk-in queue ({queue.length})</h2>
           <p className="text-xs text-neutral-600">
-            Arrival order · ${zone} · Positions and wait ranges are guidance, not table reservations.
+            Arrival order · {zone} · Positions and wait ranges are guidance, not table reservations.
           </p>
         </div>
         {!loadError && !loading && queue.length === 0 &&
