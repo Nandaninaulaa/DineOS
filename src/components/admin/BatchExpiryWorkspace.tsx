@@ -91,9 +91,9 @@ export function BatchExpiryWorkspace(){
       quantity:Number(waste.quantity),reason:waste.reason,notes:waste.notes,
     });
   }
-  const expired=data?.groups.reduce((sum,g)=>sum+g.expiredQuantity,0)||0;
-  const expiring=data?.groups.reduce((sum,g)=>sum+g.soonQuantity,0)||0;
-  const legacy=data?.groups.reduce((sum,g)=>sum+g.legacyQuantity,0)||0;
+  const expired=data?.groups.reduce((sum,g)=>sum+g.batches.filter(b=>b.status==='EXPIRED').length,0)||0;
+  const expiring=data?.groups.reduce((sum,g)=>sum+g.batches.filter(b=>b.status==='SOON').length,0)||0;
+  const legacy=data?.groups.reduce((sum,g)=>sum+g.batches.filter(b=>b.source==='LEGACY'&&b.remainingQuantity>0).length,0)||0;
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -108,13 +108,13 @@ export function BatchExpiryWorkspace(){
     {data&&<>
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          ['Expired quantity',expired,'text-red-800'],
-          ['Expiring within window',expiring,'text-amber-800'],
-          ['Untracked opening stock',legacy,'text-neutral-900'],
+          ['Expired lots',expired,'text-red-800'],
+          ['Lots expiring within window',expiring,'text-amber-800'],
+          ['Legacy-stock lots',legacy,'text-neutral-900'],
         ].map(([title,qty,klass])=><Card className="p-4" key={String(title)}>
           <p className="text-xs text-neutral-600">{title}</p>
-          <p className={`mt-2 text-2xl font-semibold ${klass}`}>{Number(qty).toFixed(3)}</p>
-          <p className="mt-1 text-xs text-neutral-500">Across ingredients with different units; see individual rows.</p>
+          <p className={`mt-2 text-2xl font-semibold ${klass}`}>{Number(qty)}</p>
+          <p className="mt-1 text-xs text-neutral-500">Lot count; quantities and units are reported per ingredient below.</p>
         </Card>)}
       </div>
       <Card className="flex flex-wrap items-end justify-between gap-4 p-4">
@@ -141,7 +141,7 @@ export function BatchExpiryWorkspace(){
             onClick={()=>setAssign({
               ingredientId:group.ingredientId,quantity:'',
               lotReference:'',receivedAt:asLocalInput(),expiresOn:'',
-              unitCostRupees:'0',requestId:crypto.randomUUID(),
+              unitCostRupees:'',requestId:crypto.randomUUID(),
             })}>Assign legacy quantity</Button>}
         </div>
         {group.batches.length===0?<p className="p-4 text-sm text-neutral-600">No stock batches yet.</p>:
