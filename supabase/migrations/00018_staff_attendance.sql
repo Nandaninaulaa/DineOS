@@ -45,7 +45,7 @@ ALTER TABLE public.staff_attendance_audit ENABLE ROW LEVEL SECURITY;
 CREATE OR REPLACE FUNCTION public.attendance_direct_read_allowed(
   p_restaurant_id UUID, p_member_id UUID, p_user_id UUID, p_manager_only BOOLEAN
 ) RETURNS BOOLEAN
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT (
     SELECT count(*) = 1 FROM public.restaurant_members rm
     JOIN public.restaurants r ON r.id = rm.restaurant_id
@@ -60,7 +60,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
         AND rm.id = p_member_id AND rm.user_id = p_user_id
       ))
   );
-$;
+$$;
 REVOKE ALL ON FUNCTION public.attendance_direct_read_allowed(UUID, UUID, UUID, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.attendance_direct_read_allowed(UUID, UUID, UUID, BOOLEAN) TO authenticated;
 
