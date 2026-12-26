@@ -7,7 +7,7 @@ import { useToast } from '@/components/ui/Toast';
 type Supplier = { id: string; name: string; contact: string | null; address: string | null; notes: string | null; is_active: boolean };
 type Ingredient = { id: string; name: string; unit: string; cost_per_unit_paise: number };
 type Line = { id: string; ingredient_id: string; ingredient_name: string; unit: string; quantity: number; received_quantity: number; unit_cost_paise: number };
-type Receipt = { id: string; received_at: string; notes: string | null; items: Array<{ lineId: string; quantity: number }> };
+type Receipt = { id: string; received_at: string; notes: string | null; items: Array<{ lineId: string; quantity: number; lotReference?: string | null; expiresOn?: string | null; batchId?: string | null }> };
 type Order = { id: string; supplier_id: string; status: string; expected_date: string | null; notes: string | null; created_at: string; lines: Line[]; receipts: Receipt[] };
 type Data = { suppliers: Supplier[]; ingredients: Ingredient[]; orders: Order[] };
 type SupplierForm = { name: string; contact: string; address: string; notes: string; isActive: boolean };
@@ -28,6 +28,8 @@ export function ProcurementWorkspace() {
   const [detail, setDetail] = useState<Order | null>(null);
   const [receiving, setReceiving] = useState<Order | null>(null);
   const [receiptQty, setReceiptQty] = useState<Record<string, string>>({});
+  const [receiptLot, setReceiptLot] = useState<Record<string, string>>({});
+  const [receiptExpiry, setReceiptExpiry] = useState<Record<string, string>>({});
   const [requestId, setRequestId] = useState('');
   const [receiptNotes, setReceiptNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,12 +78,16 @@ export function ProcurementWorkspace() {
     void save('/api/admin/procurement/orders' + (orderId ? '/' + orderId : ''), orderId ? 'PATCH' : 'POST', body);
   }
   function startReceipt(o: Order) {
-    setReceiving(o); setRequestId(crypto.randomUUID()); setReceiptQty({}); setReceiptNotes('');
+    setReceiving(o); setRequestId(crypto.randomUUID()); setReceiptQty({});
+    setReceiptLot({}); setReceiptExpiry({}); setReceiptNotes('');
   }
   function submitReceipt(e: FormEvent) {
     e.preventDefault();
     if (!receiving) return;
-    const items = Object.entries(receiptQty).filter(([, q]) => Number(q) > 0).map(([lineId, q]) => ({ lineId, quantity: Number(q) }));
+    const items = Object.entries(receiptQty).filter(([, q]) => Number(q) > 0).map(([lineId, q]) => ({
+      lineId, quantity: Number(q), lotReference: receiptLot[lineId]?.trim() || null,
+      expiresOn: receiptExpiry[lineId] || null,
+    }));
     if (!items.length) { toast({ title: 'Enter at least one received quantity.', kind: 'error' }); return; }
     void save('/api/admin/procurement/orders/' + receiving.id, 'POST', { action: 'RECEIVE', requestId, items, notes: receiptNotes });
   }
@@ -164,15 +170,31 @@ export function ProcurementWorkspace() {
         <h3 className="font-semibold">Receipts</h3>
         {detail.receipts.length === 0 && <p>No receipts yet.</p>}
         {detail.receipts.map(r => <div key={r.id}><p>{new Date(r.received_at).toLocaleString()} · {r.notes}</p>
-          {r.items.map(i => <p key={i.lineId}>{detail.lines.find(l => l.id === i.lineId)?.ingredient_name}: {i.quantity}</p>)}</div>)}
+          {r.items.map(i => <p key={i.lineId}>
+            {detail.lines.find(l => l.id === i.lineId)?.ingredient_name}: {i.quantity}
+            {i.lotReference ? ` · Lot ${i.lotReference}` : ''}
+            {i.expiresOn ? ` · Expires ${i.expiresOn}` : ' · No expiry supplied'}
+            {i.batchId && <a href={`/admin/inventory/batches#batch-${i.batchId}`}
+              className="ml-2 text-orange-700 underline">View stock batch</a>}
+          </p>)}</div>)}
       </div>}
     </Modal>
     <Modal isOpen={!!receiving} onClose={() => setReceiving(null)} title="Receive goods">
       {receiving && <form className="space-y-3" onSubmit={submitReceipt}>
-        {receiving.lines.filter(l => l.quantity > l.received_quantity).map(l => <Input key={l.id}
-          label={l.ingredient_name + ' · remaining ' + (l.quantity - l.received_quantity).toFixed(3) + ' ' + l.unit}
-          type="number" min="0" max={(l.quantity - l.received_quantity).toFixed(3)} step="0.001"
-          value={receiptQty[l.id] || ''} onChange={e => setReceiptQty({ ...receiptQty, [l.id]: e.target.value })} />)}
+        {receiving.lines.filter(l => l.quantity > l.received_quantity).map(l => <div key={l.id}
+          className="space-y-2 rounded border border-neutral-200 p-3">
+          <p className="text-sm font-semibold">{l.ingredient_name} · {l.unit}</p>
+          <Input label={'Received quantity · outstanding ' + (l.quantity - l.received_quantity).toFixed(3)}
+            type="number" min="0" max={(l.quantity - l.received_quantity).toFixed(3)}
+            step="0.001" value={receiptQty[l.id] || ''}
+            onChange={e => setReceiptQty({ ...receiptQty, [l.id]: e.target.value })}/>
+          <Input label="Batch / lot reference (optional)" maxLength={120}
+            value={receiptLot[l.id] || ''}
+            onChange={e => setReceiptLot({ ...receiptLot, [l.id]: e.target.value })}/>
+          <Input label="Expiry date (optional; never inferred)" type="date"
+            value={receiptExpiry[l.id] || ''}
+            onChange={e => setReceiptExpiry({ ...receiptExpiry, [l.id]: e.target.value })}/>
+        </div>)}
         <Input label="Receipt notes" value={receiptNotes} onChange={e => setReceiptNotes(e.target.value)} />
         <Button type="submit" loading={busy}>Record receipt</Button>
       </form>}
