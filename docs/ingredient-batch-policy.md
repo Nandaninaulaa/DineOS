@@ -2,7 +2,7 @@
 
 ## Migration and historical balances
 
-Migration `00023_ingredient_batch_expiry.sql` adds a batch ledger and **does not rewrite historical stock movements**. For each existing nonzero ingredient balance, it creates one `LEGACY` batch with that remaining opening quantity. The batch has **no inferred receipt time, expiry date, or historical unit-cost snapshot**. This opening-balance row is not evidence of a physical delivery. New ingredients created with initial stock use the same legacy classification.
+Migration `00025_ingredient_batch_expiry.sql` adds a batch ledger and **does not rewrite historical stock movements**. For each existing nonzero ingredient balance, it creates one `LEGACY` batch with that remaining opening quantity. The batch has **no inferred receipt time, expiry date, or historical unit-cost snapshot**. This opening-balance row is not evidence of a physical delivery. New ingredients created with initial stock use the same legacy classification.
 
 Historical movement records are kept immutable. Older purchases and sales cannot be allocated to a specific lot without records establishing that relationship. New purchase-order receipt lines record one batch per receipt line, with a foreign-key link to the receipt and purchase-order line; quantities, lot references, unit costs and expiry dates are captured in the original transaction.
 
@@ -28,7 +28,7 @@ Managers can reclassify verified legacy stock using a known received date/time, 
 
 ## Operations and verification
 
-1. Apply migrations in repository order, including the existing procurement and wastage migrations, then `00023`.
+1. Apply migrations in repository order, including the existing procurement and wastage migrations, then `00025`.
 2. On a staging database, compare each ingredient aggregate with the sum of batch balances; differences fail subsequent transactions rather than being silently normalized.
 3. Verify a partial PO receipt, exact retry, near-expiry receipt, expired batch, two-batch FEFO deduction, order cancellation restoration and manager batch wastage.
 4. Validate restaurant-scoped API access and manager-only write permissions.
