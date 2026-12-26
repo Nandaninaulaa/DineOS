@@ -84,37 +84,29 @@ export function nextRunAfter(after: Date, schedule: Pick<Schedule, 'frequency' |
   const p = localParts(after, schedule.timezone);
   let date = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
   const time = schedule.send_time.slice(0, 5);
-  let candidate = localDateTimeToUtc(date, time, schedule.timezone);
-  if (candidate <= after) {
-    if (schedule.frequency === 'DAILY') date = addLocalDays(date, 1);
-    if (schedule.frequency === 'WEEKLY') {
-      const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-      const delta = ((schedule.weekday ?? 1) - weekday + 7) % 7 || 7;
-      date = addLocalDays(date, delta);
-    }
-    if (schedule.frequency === 'MONTHLY') {
-      const d = new Date(`${date}T00:00:00Z`);
-      d.setUTCDate(1);
-      d.setUTCMonth(d.getUTCMonth() + 1);
-      date = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(schedule.month_day ?? 1).padStart(2, '0')}`;
-    }
-    candidate = localDateTimeToUtc(date, time, schedule.timezone);
-  } else if (schedule.frequency === 'WEEKLY') {
-    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-    if (weekday !== schedule.weekday) {
-      date = addLocalDays(date, ((schedule.weekday ?? 1) - weekday + 7) % 7);
-      candidate = localDateTimeToUtc(date, time, schedule.timezone);
-    }
-  } else if (schedule.frequency === 'MONTHLY') {
-    if (p.day !== schedule.month_day) {
-      const d = new Date(`${date}T00:00:00Z`);
-      d.setUTCDate(1);
-      if (p.day > (schedule.month_day ?? 1)) d.setUTCMonth(d.getUTCMonth() + 1);
-      date = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(schedule.month_day ?? 1).padStart(2, '0')}`;
-      candidate = localDateTimeToUtc(date, time, schedule.timezone);
-    }
+  const sameDayRun = localDateTimeToUtc(date, time, schedule.timezone);
+
+  if (schedule.frequency === 'DAILY') {
+    if (sameDayRun <= after) date = addLocalDays(date, 1);
+    return localDateTimeToUtc(date, time, schedule.timezone);
   }
-  return candidate;
+
+  if (schedule.frequency === 'WEEKLY') {
+    const currentWeekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+    let delta = ((schedule.weekday ?? 1) - currentWeekday + 7) % 7;
+    if (delta === 0 && sameDayRun <= after) delta = 7;
+    if (delta > 0) date = addLocalDays(date, delta);
+    return localDateTimeToUtc(date, time, schedule.timezone);
+  }
+
+  const targetDay = schedule.month_day ?? 1;
+  const month = new Date(`${date}T00:00:00Z`);
+  month.setUTCDate(1);
+  if (p.day > targetDay || (p.day === targetDay && sameDayRun <= after)) {
+    month.setUTCMonth(month.getUTCMonth() + 1);
+  }
+  date = `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+  return localDateTimeToUtc(date, time, schedule.timezone);
 }
 
 function money(value: number, currency: string) {
