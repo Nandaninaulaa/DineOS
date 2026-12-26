@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateWorkedMinutes, updateBreakIntervals, canAccessAttendance, canClockOut, canReviewAttendance, validateCorrectionTimes, restaurantDateKey, calculateDailyWorkedMinutes } from '../../src/services/attendance/logic';
+import { calculateWorkedMinutes, updateBreakIntervals, canAccessAttendance, canClockOut, canReviewAttendance, validateCorrectionTimes, restaurantDateKey, calculateDailyWorkedMinutes, filterAttendanceForMember } from '../../src/services/attendance/logic';
 
 describe('staff attendance rules', () => {
   it('rejects duplicate active breaks and ending a missing break', () => {
@@ -79,4 +79,20 @@ it('splits an overnight shift at the restaurant-local midnight boundary', () => 
   );
   expect(daily.get('2026-12-24')).toBe(30);
   expect(daily.get('2026-12-25')).toBe(30);
+});
+
+
+describe('attendance self-service record scope', () => {
+  it('shows a manager only their own records on self-service while another staff member is clocked in', () => {
+    const managerRecord = { id: 'manager-shift', memberId: 'manager-member', clockOutAt: '2026-12-26T12:00:00.000Z' };
+    const staffActiveRecord = { id: 'staff-shift', memberId: 'staff-member', clockOutAt: null };
+    const restaurantRecords = [staffActiveRecord, managerRecord];
+
+    const selfServiceRecords = filterAttendanceForMember(restaurantRecords, 'manager-member');
+    expect(selfServiceRecords).toEqual([managerRecord]);
+    expect(selfServiceRecords.find((record) => record.clockOutAt === null)).toBeUndefined();
+    // The admin review route continues to receive the unfiltered restaurant list.
+    expect(restaurantRecords).toHaveLength(2);
+    expect(restaurantRecords.find((record) => record.clockOutAt === null)).toBe(staffActiveRecord);
+  });
 });
