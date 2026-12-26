@@ -3,10 +3,11 @@ import { requireRestaurantAccess } from '@/lib/auth/session';
 import { jsonError } from '@/lib/http/responses';
 import { listAttendance, recordAttendanceEvent } from '@/services/attendance';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER', 'WAITER', 'KITCHEN']);
-    return NextResponse.json(await listAttendance(actor));
+    const scope = new URL(request.url).searchParams.get('scope') === 'restaurant' ? 'restaurant' : 'self';
+    return NextResponse.json(await listAttendance(actor, scope));
   } catch (error) {
     return jsonError(error);
   }
