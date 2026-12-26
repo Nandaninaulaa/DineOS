@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Clock, Flame, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Clock, Flame, Heart, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Modal, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
@@ -41,6 +41,7 @@ interface MenuItemRow {
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';
   prepTimeMinutes: number;
   isAvailable: boolean;
+  availabilityReason?: 'AVAILABLE' | 'ARCHIVED' | 'MANUALLY_DISABLED' | 'OUTSIDE_SCHEDULE' | 'INVALID_SCHEDULE';
   isPopular: boolean;
   isRecommended: boolean;
   customizations: CustomizationRow[];
@@ -91,6 +92,79 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   const [dietFilter, setDietFilter] = useState<string>('ALL');
   const [tagFilter, setTagFilter] = useState<'ALL' | 'POPULAR' | 'RECOMMENDED'>('ALL');
   const [search, setSearch] = useState('');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [savedState, setSavedState] = useState<{
+    restaurantId: string;
+    authenticated: boolean;
+    menuItemIds: string[];
+  } | null>(null);
+  const [savedError, setSavedError] = useState('');
+  const [savingFavouriteId, setSavingFavouriteId] = useState<string | null>(null);
+
+  // Authenticated users' favourites are persisted by restaurant on the server.
+  // Guests do not receive a generated or browser-stored favourites identity.
+  useEffect(() => {
+    const restaurantId = data?.restaurant.id;
+    if (!restaurantId) return;
+    const controller = new AbortController();
+    void fetch(`/api/customer/favourites?restaurantId=${encodeURIComponent(restaurantId)}`, {
+      cache: 'no-store', signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error('Could not load saved dishes.');
+      return response.json() as Promise<{ authenticated: boolean; menuItemIds: string[] }>;
+    }).then(payload => {
+      if (controller.signal.aborted) return;
+      setSavedState({ restaurantId, authenticated: payload.authenticated, menuItemIds: payload.menuItemIds });
+      setSavedError('');
+    }).catch(() => {
+      if (!controller.signal.aborted) setSavedError('Could not load saved dishes. Reload the menu to retry.');
+    });
+    return () => controller.abort();
+  }, [data?.restaurant.id]);
+
+  const savedIds = useMemo(
+    () => new Set(savedState && savedState.restaurantId === data?.restaurant.id ? savedState.menuItemIds : []),
+    [savedState, data?.restaurant],
+  );
+
+  const toggleFavourite = async (menuItemId: string) => {
+    const restaurantId = data?.restaurant.id;
+    if (!restaurantId || savingFavouriteId) return;
+    if (!savedState || savedState.restaurantId !== restaurantId) {
+      toast({ title: 'Saved dishes are still loading.', kind: 'info' });
+      return;
+    }
+    if (!savedState.authenticated) {
+      toast({ title: 'Sign in to save dishes across visits.', kind: 'info' });
+      return;
+    }
+
+    const alreadySaved = savedIds.has(menuItemId);
+    setSavingFavouriteId(menuItemId);
+    try {
+      const response = await fetch('/api/customer/favourites', {
+        method: alreadySaved ? 'DELETE' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurantId, menuItemId }),
+      });
+      if (!response.ok) throw new Error('Could not update saved dishes.');
+      setSavedState(previous => {
+        if (!previous || previous.restaurantId !== restaurantId) return previous;
+        const ids = new Set(previous.menuItemIds);
+        if (alreadySaved) ids.delete(menuItemId);
+        else ids.add(menuItemId);
+        return { ...previous, menuItemIds: [...ids] };
+      });
+      setSavedError('');
+      toast({ title: alreadySaved ? 'Removed from saved dishes.' : 'Dish saved for future visits.', kind: 'success' });
+    } catch {
+      setSavedError('Could not update saved dishes. Please try again.');
+      toast({ title: 'Could not update saved dishes.', kind: 'error' });
+    } finally {
+      setSavingFavouriteId(null);
+    }
+  };
+
 
   // Customization modal state
   const [customTarget, setCustomTarget] = useState<MenuItemRow | null>(null);
@@ -119,10 +193,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   }, [initialSlug, setRestaurantConfig, t]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadMenu();
-    }, 0);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { void loadMenu(); }, 0);
+    const interval = setInterval(() => { void loadMenu(); }, 60_000);
+    return () => { clearTimeout(timer); clearInterval(interval); };
   }, [loadMenu]);
 
   const openItemModal = (item: MenuItemRow) => {
@@ -144,7 +217,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
 
   const handleQuickAdd = (item: MenuItemRow) => {
     if (!data?.canOrder) return;
-    if (!item.isAvailable) return;
+    if (!item.isAvailable) {
+      toast({ title: item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'This dish is outside serving hours.' : 'This dish is not currently available.', kind: 'info' });
+      return;
+    }
     if (item.customizations.length > 0) {
       openItemModal(item);
       return;
@@ -152,6 +228,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     addItem({
       menuItem: {
         id: item.id,
+        categoryId: item.categoryId,
         name: item.name,
         translations: item.translations,
         pricePaise: item.pricePaise,
@@ -227,6 +304,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     addItem({
       menuItem: {
         id: customTarget.id,
+        categoryId: customTarget.categoryId,
         name: customTarget.name,
         translations: customTarget.translations,
         pricePaise: customTarget.pricePaise,
@@ -249,6 +327,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     return data.items.filter((item) => {
       if (activeCategory !== 'ALL' && item.categoryId !== activeCategory) return false;
       if (dietFilter !== 'ALL' && item.dietaryType !== dietFilter) return false;
+      if (savedOnly && !savedIds.has(item.id)) return false;
       if (tagFilter === 'POPULAR' && !item.isPopular) return false;
       if (tagFilter === 'RECOMMENDED' && !item.isRecommended) return false;
       if (
@@ -262,7 +341,11 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       }
       return true;
     });
-  }, [activeCategory, data, dietFilter, locale, search, tagFilter]);
+  }, [activeCategory, data, dietFilter, locale, search, tagFilter, savedOnly, savedIds]);
+
+  const unavailableSavedIds = savedOnly && data
+    ? [...savedIds].filter(id => !data.items.some(item => item.id === id))
+    : [];
 
   const simpleCartEntryByMenuId = useMemo(() => {
     const map = new Map<string, { cartId: string; quantity: number }>();
@@ -324,6 +407,12 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         )}
       </div>
 
+      {savedError && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{savedError}</p>}
+      {savedState?.restaurantId === data.restaurant.id && !savedState.authenticated && (
+        <p className="rounded-lg border border-[#171717]/10 bg-white p-3 text-sm text-[#525252]">
+          <Link href="/login" className="font-semibold text-[#c2410c] underline">Sign in</Link> to save favourite dishes and revisit them on future visits. Guest favourites are not stored.
+        </p>
+      )}
       {/* Search & Filters */}
       <Card className="p-4 space-y-3" >
         <div className="relative">
@@ -398,6 +487,15 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
           </button>
         </div>
 
+        <div role="group" aria-label="Saved items filter">
+          <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly(value => !value)}
+            className={cn('inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors',
+              savedOnly ? 'border-[#c2410c] bg-orange-50 text-[#c2410c]' : 'border-[#171717]/15 bg-white text-[#525252] hover:bg-[#f4f4f5]')}>
+            <Heart className="h-4 w-4" fill={savedOnly ? 'currentColor' : 'none'} aria-hidden="true" />
+            Saved dishes ({savedIds.size})
+          </button>
+        </div>
+
         {/* Categories */}
         <div role="group" aria-label="Menu categories" className="flex gap-2 overflow-x-auto pt-1">
           <button
@@ -439,8 +537,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       <div id="customer-menu-results">
       {filteredItems.length === 0 ? (
         <EmptyState
-          title={t('menu.noResults')}
-          subtitle={t('menu.tryClearing')}
+          title={savedOnly ? 'No saved dishes match these filters' : t('menu.noResults')}
+          subtitle={savedOnly && !savedState?.authenticated ? 'Sign in to save dishes for future visits.' : savedOnly ? 'Save a dish using the heart icon or clear other filters.' : t('menu.tryClearing')}
           action={
             <Button
               variant="outline"
@@ -449,6 +547,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                 setDietFilter('ALL');
                 setTagFilter('ALL');
                 setSearch('');
+                setSavedOnly(false);
               }}
             >
               {t('menu.resetFilters')}
@@ -482,9 +581,17 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                           {localizedField(item.name, item.translations, locale, 'name')}
                         </h2>
                       </div>
-                      <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[#171717]">
-                        {formatINR(item.pricePaise)}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-sm font-semibold tabular-nums text-[#171717]">{formatINR(item.pricePaise)}</span>
+                        <button type="button" aria-pressed={savedIds.has(item.id)}
+                          aria-label={savedIds.has(item.id) ? `Remove ${item.name} from saved dishes` : `Save ${item.name} to favourites`}
+                          disabled={Boolean(savingFavouriteId) || !savedState || savedState.restaurantId !== data.restaurant.id}
+                          onClick={() => void toggleFavourite(item.id)}
+                          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-[#171717]/10 text-[#c2410c] hover:bg-orange-50 disabled:opacity-50"
+                        >
+                          <Heart className="h-4 w-4" fill={savedIds.has(item.id) ? 'currentColor' : 'none'} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
 
                     {localizedField(item.description, item.translations, locale, 'description') && (
@@ -501,7 +608,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       {item.customizations.length > 0 && (
                         <Badge tone="neutral">{t('menu.customizable')}</Badge>
                       )}
-                      {!item.isAvailable && <Badge tone="red">{t('menu.outOfStock')}</Badge>}
+                      {!item.isAvailable && (
+                        <Badge tone="red">{item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'Outside serving hours' : item.availabilityReason === 'INVALID_SCHEDULE' ? 'Schedule unavailable' : t('menu.outOfStock')}</Badge>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -510,7 +619,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   <div className="border-t border-[#171717]/8 px-4 py-3 flex items-center justify-between gap-2">
                     {!item.isAvailable ? (
                       <span className="text-xs font-medium text-[#737373]">
-                        {t('menu.unavailableNow')}
+                        {item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'Available only during scheduled serving hours' : t('menu.unavailableNow')}
                       </span>
                     ) : simpleCart ? (
                       <div className="flex w-full items-center justify-between">
@@ -570,6 +679,25 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       )}
 
       </div>
+
+      {unavailableSavedIds.length > 0 && (
+        <section className="rounded-xl border border-[#171717]/10 bg-white p-4" aria-label="Unavailable saved dishes">
+          <h2 className="text-sm font-semibold">Saved dishes no longer on this menu</h2>
+          <p className="mt-1 text-xs text-[#525252]">These dishes may have been archived. They cannot be ordered, but you can remove them from your saved list.</p>
+          <div className="mt-3 space-y-2">
+            {unavailableSavedIds.map((id, index) => (
+              <div key={id} className="flex items-center justify-between gap-3 rounded-lg bg-[#f7f4ee] p-3">
+                <span className="text-sm">Unavailable saved dish {index + 1}</span>
+                <button type="button" disabled={Boolean(savingFavouriteId)}
+                  onClick={() => void toggleFavourite(id)}
+                  className="min-h-10 rounded-lg border border-[#c2410c]/30 px-3 text-xs font-medium text-[#c2410c] disabled:opacity-50">
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Sticky Bottom Cart Summary Bar */}
       {data.canOrder && itemCount > 0 && (

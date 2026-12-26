@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { formatINR } from '@/lib/utils';
+import { FinancialSummary } from './financial-summary';
 import { KitchenPreparation } from './kitchen-preparation';
 import { WeekdayDemand } from './weekday-demand';
 import type { aggregateWeekdayDemand } from '@/services/analytics/logic';
@@ -124,15 +125,15 @@ export default function AdminAnalyticsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium text-[#171717]">Analytics &amp; revenue</h1>
+          <a href="/admin/analytics/reports" className="rounded-lg border border-[#171717]/10 bg-white px-3 py-1.5 text-xs font-medium text-[#171717]">
+            Schedule email reports
+          </a>
           <p className="text-sm text-[#525252]">
             Computed strictly from verified online payments and confirmed cash collections
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <a href="/admin/analytics/reports" className="rounded-lg border border-[#171717]/10 bg-white px-3 py-1.5 text-xs font-medium text-[#171717]">
-            Schedule email reports
-          </a>
           <button
             type="button"
             onClick={exportCsv}
@@ -209,6 +210,7 @@ export default function AdminAnalyticsPage() {
         <EmptyState title="Analytics unavailable" />
       ) : (
         <>
+          <FinancialSummary />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {

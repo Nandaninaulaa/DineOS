@@ -225,3 +225,133 @@ export function inventoryCsvFilename(
   }
   return `dineos-stock-movements-${day}.csv`;
 }
+
+
+export type WastageReason =
+  | 'SPOILAGE'
+  | 'EXPIRY'
+  | 'DAMAGE'
+  | 'PREPARATION_ERROR'
+  | 'OTHER';
+
+export interface WastageReportEvent {
+  id: string;
+  ingredientId: string;
+  ingredientName: string;
+  unit: string;
+  reason: WastageReason;
+  quantity: number;
+  notes: string | null;
+  actor: string | null;
+  createdAt: string;
+  costPerUnitPaise: number | null;
+}
+
+export interface WastageReportGroup {
+  key: string;
+  label: string;
+  unit: string | null;
+  eventCount: number;
+  quantity: number;
+  estimatedCostPaise: number | null;
+  costedEvents: number;
+}
+
+export function buildWastageReport(events: WastageReportEvent[]) {
+  const group = (
+    keyOf: (event: WastageReportEvent) => string,
+    labelOf: (event: WastageReportEvent) => string,
+    unitOf: (event: WastageReportEvent) => string | null
+  ): WastageReportGroup[] => {
+    const groups = new Map<string, WastageReportGroup>();
+    for (const event of events) {
+      const key = keyOf(event);
+      const current = groups.get(key) ?? {
+        key,
+        label: labelOf(event),
+        unit: unitOf(event),
+        eventCount: 0,
+        quantity: 0,
+        estimatedCostPaise: null,
+        costedEvents: 0,
+      };
+      current.eventCount += 1;
+      current.quantity = Number((current.quantity + event.quantity).toFixed(3));
+      if (event.costPerUnitPaise !== null && event.costPerUnitPaise > 0) {
+        current.estimatedCostPaise =
+          (current.estimatedCostPaise ?? 0) +
+          Math.round(event.quantity * event.costPerUnitPaise);
+        current.costedEvents += 1;
+      }
+      groups.set(key, current);
+    }
+    return [...groups.values()].sort(
+      (a, b) => b.quantity - a.quantity || a.label.localeCompare(b.label)
+    );
+  };
+
+  const costedEvents = events.filter(
+    (event) => event.costPerUnitPaise !== null && event.costPerUnitPaise > 0
+  );
+  const quantityByUnit = new Map<string, number>();
+  for (const event of events) {
+    quantityByUnit.set(
+      event.unit,
+      Number(((quantityByUnit.get(event.unit) ?? 0) + event.quantity).toFixed(3))
+    );
+  }
+
+  return {
+    totals: {
+      eventCount: events.length,
+      quantityByUnit: [...quantityByUnit.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([unit, quantity]) => ({ unit, quantity })),
+      estimatedCostPaise:
+        costedEvents.length === 0
+          ? null
+          : costedEvents.reduce(
+              (sum, event) => sum + Math.round(event.quantity * (event.costPerUnitPaise ?? 0)),
+              0
+            ),
+      costedEvents: costedEvents.length,
+    },
+    byIngredient: group(
+      (event) => event.ingredientId,
+      (event) => event.ingredientName,
+      (event) => event.unit
+    ),
+    byReason: group(
+      (event) => `${event.reason}:${event.unit}`,
+      (event) =>
+        `${event.reason.replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())} (${event.unit})`,
+      (event) => event.unit
+    ),
+    events,
+  };
+}
+
+export function validateWastageQuantity(currentStock: number, quantity: number): boolean {
+  return (
+    Number.isFinite(currentStock) &&
+    Number.isFinite(quantity) &&
+    currentStock >= 0 &&
+    quantity > 0 &&
+    Number(quantity.toFixed(3)) <= Number(currentStock.toFixed(3))
+  );
+}
+
+export function filterWastageEventsByRange<T extends { createdAt: string }>(
+  events: T[],
+  from?: string | null,
+  to?: string | null
+): T[] {
+  const start = from ? new Date(`${from}T00:00:00.000Z`).getTime() : Number.NEGATIVE_INFINITY;
+  const end = to
+    ? new Date(`${to}T23:59:59.999Z`).getTime()
+    : Number.POSITIVE_INFINITY;
+  return events.filter((event) => {
+    const timestamp = new Date(event.createdAt).getTime();
+    return Number.isFinite(timestamp) && timestamp >= start && timestamp <= end;
+  });
+}

@@ -4,7 +4,7 @@ import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db
 import { DomainError } from '@/lib/errors';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
 import { hashToken } from '@/lib/security/crypto';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES } from '@/lib/security/rate-limit';
 import {
   mapCustomization,
   mapMenuItem,
@@ -25,7 +25,6 @@ import { createOrTouchAlert, listFloorAlerts, listKitchenStockAlerts } from '@/s
 import {
   buildAlertDedupeKey,
   buildOrderActorKey,
-  calculateOrderPricing,
   canTransitionOrderStatus,
   isOrderIdempotencyExpired,
   KITCHEN_ACTIVE_STATUSES,
@@ -39,7 +38,9 @@ import {
   type PaymentStatus,
 } from '@/services/orders/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
+import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 import { estimateOrderPreparation } from '@/services/orders/preparation-estimate';
+import { getMenuAvailability } from '@/services/menu/availability';
 import type {
   DbMenuItemCustomizationRow,
   DbMenuItemRow,
@@ -76,12 +77,17 @@ export async function placeCustomerOrder(
   ipAddress?: string | null,
   headerIdempotencyKey?: string | null
 ): Promise<PlaceCustomerOrderResult> {
-  const rl = await checkRateLimit(`place-order:${dining.tableSessionId}:${ipAddress || 'local'}`, {
-    limit: 20,
-    windowSeconds: 300,
-  });
+  const rl = await checkRateLimit(
+    `place-order:${dining.tableSessionId}:${ipAddress || 'local'}`,
+    RATE_LIMIT_POLICIES.placeOrder
+  );
   if (!rl.allowed) {
-    throw new DomainError('Too many orders placed in a short window. Please wait a moment.', 429);
+    throw new DomainError(
+      rl.unavailable
+        ? 'Order rate-limiting service is temporarily unavailable. Please try again shortly.'
+        : 'Too many orders placed in a short window. Please wait a moment.',
+      rl.unavailable ? 503 : 429
+    );
   }
 
   const parsed = placeOrderSchema.safeParse(rawInput);
@@ -227,6 +233,15 @@ export async function placeCustomerOrder(
     if (!found.isAvailable) {
       throw new DomainError(`"${found.name}" is currently out of stock.`, 409);
     }
+    const availability = getMenuAvailability({
+      isArchived: found.isArchived,
+      isAvailable: found.isAvailable,
+      schedule: found.availabilityWindows,
+      timeZone: restaurant.timezone,
+    });
+    if (!availability.available) {
+      throw new DomainError(`"${found.name}" is outside its scheduled serving hours.`, 409);
+    }
   }
 
   const custByItem = new Map<string, ReturnType<typeof mapCustomization>[]>();
@@ -263,6 +278,7 @@ export async function placeCustomerOrder(
 
     return {
       menuItemId: dish.id,
+      categoryId: dish.categoryId,
       itemNameSnapshot: dish.name,
       quantity: reqItem.quantity,
       basePricePaise: dish.pricePaise,
@@ -273,7 +289,11 @@ export async function placeCustomerOrder(
     };
   });
 
-  const pricing = calculateOrderPricing(preparedLines, restaurant.taxConfig, 0);
+  const pricing = calculateConfigurableOrderPricing({
+    lines: preparedLines,
+    taxConfig: restaurant.taxConfig,
+    customerId: dining.customerId,
+  });
   const initialStatus: OrderStatus = restaurant.orderingPreferences.autoAcceptOrders
     ? 'ACCEPTED'
     : 'PLACED';
@@ -289,7 +309,7 @@ export async function placeCustomerOrder(
     }>;
     idempotentReplay?: boolean;
   }>(
-    await db.rpc('rpc_place_customer_order', {
+    await db.rpc('rpc_place_customer_order_with_pricing_snapshot', {
       p_restaurant_id: restaurant.id,
       p_table_id: table.id,
       p_table_session_id: sessionRow.id,
@@ -312,6 +332,7 @@ export async function placeCustomerOrder(
         specialInstructions: line.specialInstructions,
         totalPricePaise: line.totalPricePaise,
       })),
+      p_pricing_snapshot: pricing.pricingSnapshot,
       p_idempotency_key: idempotencyKey,
       p_payload_hash: payloadHash,
       p_ttl_seconds: ORDER_IDEMPOTENCY_TTL_SECONDS,
@@ -658,7 +679,8 @@ export async function cancelCustomerOrder(
 export async function listKitchenOrders(
   restaurantId: string,
   view: 'active' | 'history' = 'active',
-  filters?: { status?: string; search?: string }
+  filters?: { status?: string; search?: string },
+  actor?: ActiveMembershipContext
 ) {
   const db = requireSupabaseDb();
 
@@ -720,6 +742,96 @@ export async function listKitchenOrders(
     itemsByOrder.set(mapped.orderId, arr);
   }
 
+  // Existing orders created before station configuration have no persisted station
+  // tickets, so they continue through the original whole-order kitchen queue.
+  const stationRows = unwrapList(
+    await db.from('preparation_stations').select('id,name,is_active,display_order')
+      .eq('restaurant_id',restaurantId).order('display_order')
+      .returns<Array<{id:string;name:string;is_active:boolean;display_order:number}>>(),
+    'kitchenStationList'
+  );
+  const memberStationRows = actor?.role === 'KITCHEN'
+    ? unwrapList(await db.from('preparation_station_members').select('station_id')
+        .eq('restaurant_id',restaurantId).eq('member_id',actor.memberId)
+        .returns<Array<{station_id:string}>>(), 'kitchenMemberStations')
+    : [];
+  const allowedStationIds = actor?.role === 'KITCHEN'
+    ? new Set(memberStationRows.map(row=>row.station_id))
+    : new Set(stationRows.map(row=>row.id));
+  const visibleStations = stationRows.filter(row=>allowedStationIds.has(row.id));
+
+  type StationTicketRow = {
+    id:string;order_id:string;station_id:string;status:OrderStatus;
+    created_at:string;updated_at:string;
+  };
+  const stationRowsForOrders:StationTicketRow[] = [];
+  // PostgREST may cap each response. Never misclassify an unreturned station
+  // ticket as a legacy order (which could disclose another station's items).
+  if(orderIds.length){
+    for(let offset=0;;offset+=250){
+      if(offset>=5000)throw new DomainError('Kitchen station ticket page limit exceeded.',503);
+      const page=unwrapList(await db.from('preparation_station_tickets')
+        .select('id,order_id,station_id,status,created_at,updated_at')
+        .eq('restaurant_id',restaurantId).in('order_id',orderIds)
+        .order('id').range(offset,offset+249)
+        .returns<StationTicketRow[]>(),'kitchenStationTickets');
+      stationRowsForOrders.push(...page);
+      if(page.length<250)break;
+    }
+  }
+  // Detect station-managed orders before permission filtering. A kitchen member
+  // must never see another station's work as a legacy order ticket.
+  const stationManagedOrderIds = new Set(stationRowsForOrders.map(row=>row.order_id));
+  const accessibleTickets = stationRowsForOrders.filter(row=>allowedStationIds.has(row.station_id));
+  const accessibleTicketIds = accessibleTickets.map(row=>row.id);
+  const stationItemRows:Array<{ticket_id:string;order_item_id:string}> = [];
+  for(let groupStart=0;groupStart<accessibleTicketIds.length;groupStart+=75){
+    const group=accessibleTicketIds.slice(groupStart,groupStart+75);
+    for(let offset=0;;offset+=250){
+      if(offset>=10000)throw new DomainError('Kitchen station item page limit exceeded.',503);
+      const page=unwrapList(await db.from('preparation_station_ticket_items')
+        .select('ticket_id,order_item_id').eq('restaurant_id',restaurantId)
+        .in('ticket_id',group).order('ticket_id').order('order_item_id')
+        .range(offset,offset+249)
+        .returns<Array<{ticket_id:string;order_item_id:string}>>(),'kitchenStationTicketItems');
+      stationItemRows.push(...page);
+      if(page.length<250)break;
+    }
+  }
+  const stationItemsByTicket = new Map<string,Set<string>>();
+  for (const row of stationItemRows) {
+    const items=stationItemsByTicket.get(row.ticket_id) ?? new Set<string>();
+    items.add(row.order_item_id);
+    stationItemsByTicket.set(row.ticket_id,items);
+  }
+  const orderById=new Map(orderRows.map(row=>[row.id,row]));
+  const stationById=new Map(stationRows.map(row=>[row.id,row]));
+  const stationTickets = accessibleTickets.flatMap(ticket=>{
+    const row=orderById.get(ticket.order_id);
+    if(!row)return [];
+    const tbl=row.table_id?tableMap.get(row.table_id):undefined;
+    const permitted=stationItemsByTicket.get(ticket.id) ?? new Set<string>();
+    const status=view==='history'?row.status:ticket.status;
+    return [{
+      ...projectOrderForKitchen({
+        id:ticket.id,orderNumber:Number(row.order_number),
+        tableNumber:tbl?.table_number||'—',tableSection:tbl?.section??null,
+        status,specialInstructions:row.special_instructions,
+        createdAt:row.created_at,updatedAt:ticket.updated_at,
+        items:(itemsByOrder.get(row.id)??[])
+          .filter(item=>permitted.has(item.id))
+          .map(item=>({id:item.id,itemNameSnapshot:item.itemNameSnapshot,
+            quantity:item.quantity,customizationSnapshot:item.customizationSnapshot,
+            specialInstructions:item.specialInstructions})),
+      },overdueThreshold),
+      stationTicketId:ticket.id,
+      stationId:ticket.station_id,
+      stationName:stationById.get(ticket.station_id)?.name ?? 'Station',
+      orderId:row.id,
+      orderStatus:row.status,
+    }];
+  });
+
   let tickets = orderRows.map((row) => {
     const tbl = row.table_id ? tableMap.get(row.table_id) : undefined;
     return projectOrderForKitchen(
@@ -744,6 +856,8 @@ export async function listKitchenOrders(
     );
   });
 
+  tickets = tickets.filter(ticket=>!stationManagedOrderIds.has(ticket.id)).concat(stationTickets);
+
   if (filters?.status && filters.status !== 'ALL') {
     tickets = tickets.filter((t) => t.status === filters.status);
   }
@@ -763,6 +877,7 @@ export async function listKitchenOrders(
     tickets,
     overdueThresholdMinutes: overdueThreshold,
     stockAlerts,
+    stations:visibleStations.map(row=>({id:row.id,name:row.name,isActive:row.is_active})),
   };
 }
 
@@ -806,6 +921,19 @@ export async function transitionOrderStatus(
 
   if (!existing) {
     throw new DomainError('Order not found.', 404);
+  }
+
+  // Station-managed kitchen phases are updated per station through the
+  // serialized ticket RPC; the original route remains for old/legacy orders.
+  if (['ACCEPTED','PREPARING','READY'].includes(input.status)) {
+    const stationManaged = unwrapList(
+      await db.from('preparation_station_tickets').select('id')
+        .eq('restaurant_id',actor.restaurantId).eq('order_id',existing.id)
+        .limit(1).returns<Array<{id:string}>>(),'stationManagedOrderGuard'
+    );
+    if (stationManaged.length) {
+      throw new DomainError('Use station tickets to advance this order.',409);
+    }
   }
 
   const check = canTransitionOrderStatus(

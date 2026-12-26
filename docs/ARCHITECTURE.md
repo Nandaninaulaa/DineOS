@@ -20,7 +20,7 @@ waiter serves.
 
 | Portal | Routes | Who | What it does |
 |---|---|---|---|
-| Owner & Manager Console | `src/app/admin/` (`/admin`) | `OWNER`, `MANAGER` | Revenue ledger, menu/categories, tables & permanent QR codes, staff invitations and PINs, inventory & recipes, payments & refunds, receipts, feedback, alerts, analytics, GST/Razorpay settings (core settings are owner-only) |
+| Owner & Manager Console | `src/app/admin/` (`/admin`) | `OWNER`, `MANAGER` | Revenue ledger, menu/categories, tables & permanent QR codes, staff invitations and PINs, inventory & recipes, payments & refunds, receipts, feedback, alerts, analytics, GST/Razorpay settings (core settings and audit logs are owner-only) |
 | Kitchen Display System | `src/app/kitchen/` (`/kitchen`) | `KITCHEN` | High-contrast ticket board with elapsed timers, overdue and low-stock indicators, sound alerts. Advances orders `PLACED → ACCEPTED → PREPARING → READY`. No financial data is exposed here |
 | Waiter / Floor Staff | `src/app/staff/` (`/staff`) | `WAITER` | Live table grid, `CALL WAITER` / `BILL REQUEST` / `FOOD READY` / `PAYMENT ISSUE` alerts, `SERVED` confirmation, cash collection, table transfer, guarded session closure |
 | Customer QR Dining | `src/app/r/[restaurantSlug]/table/[qrToken]/`, `src/app/customer/` (`/customer/*`) | `CUSTOMER` and guests | Permanent table-QR entry into a shared group dining session, menu browsing with customizations, cart & checkout, live order tracking, Razorpay UPI payment, equal/item/custom bill splitting, PDF receipts, feedback, table mini-games |
@@ -65,7 +65,8 @@ See the [API reference](./API.md) for methods, inputs, responses and access requ
 Routes are grouped by caller, mirroring the portals:
 
 - `src/app/api/admin/**` — owner/manager operations (menu, categories,
-  inventory, recipes, orders, payments/refunds, analytics, feedback).
+  inventory, recipes, orders, payments/refunds, analytics, feedback), plus
+  owner-only audit log reads at `GET /api/admin/audit-logs`.
 - `src/app/api/kitchen/**`, `src/app/api/staff/**` — kitchen ticket updates;
   floor view, alerts, cash confirmation, staff and PIN management.
 - `src/app/api/customer/**` — menu, orders, requests (call waiter etc.),
@@ -88,9 +89,14 @@ hand-rolling checks in a handler.
 
 `src/services/` is split by domain, one folder per concern:
 
-`alerts`, `analytics`, `auth`, `feedback`, `games`, `inventory`, `menu`,
+`alerts`, `analytics`, `audit`, `auth`, `feedback`, `games`, `inventory`, `menu`,
 `notifications`, `orders`, `payments`, `receipts`, `restaurants`, `staff`,
 `tables`.
+
+The `audit` domain is the owner-facing read model over `staff_audit_logs`: it
+scopes every query to the active restaurant, filters/paginates server-side and
+reduces metadata to an explicit operational allowlist (never IP addresses,
+secrets or contact details).
 
 Each domain exposes its API from `index.ts`. Where a domain has rules that can
 be tested without a database (sorting, splitting, CSV shaping, state

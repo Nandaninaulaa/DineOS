@@ -3,6 +3,7 @@ import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { mapCategory, mapCustomization, mapMenuItem } from '@/lib/supabase/mappers';
+import { getMenuAvailability } from '@/services/menu/availability';
 import {
   menuCategorySchema,
   menuItemSchema,
@@ -59,6 +60,14 @@ export async function getCustomerMenuCatalog(restaurantId: string) {
         )
       : [];
 
+  const restaurantRow = unwrapMaybe(
+    await db.from('restaurants').select('timezone').eq('id', restaurantId)
+      .maybeSingle<{ timezone: string }>(),
+    'customerMenuTimezone'
+  );
+  const restaurantTimezone = restaurantRow?.timezone ?? 'UTC';
+  const evaluatedAt = new Date();
+
   const custByItem = new Map<string, MenuItemCustomizationModel[]>();
   for (const row of custRows) {
     const mapped = mapCustomization(row);
@@ -71,8 +80,17 @@ export async function getCustomerMenuCatalog(restaurantId: string) {
     categories: categoryRows.map(mapCategory),
     items: itemRows.map((row) => {
       const item = mapMenuItem(row);
+      const availability = getMenuAvailability({
+        isArchived: item.isArchived,
+        isAvailable: item.isAvailable,
+        schedule: item.availabilityWindows,
+        timeZone: restaurantTimezone,
+        now: evaluatedAt,
+      });
       return {
         ...item,
+        isAvailable: availability.available,
+        availabilityReason: availability.reason,
         customizations: custByItem.get(item.id) ?? [],
       };
     }),
@@ -362,7 +380,9 @@ export async function createMenuItem(
       p_image_url: input.imageUrl || null,
       p_dietary_type: input.dietaryType,
       p_prep_time_minutes: input.prepTimeMinutes,
-      p_is_available: input.isAvailable,
+      // Fail closed while the separate schedule write is pending. If it fails,
+      // the new dish remains unavailable instead of becoming unrestricted.
+      p_is_available: input.availabilityWindows !== undefined ? false : input.isAvailable,
       p_is_popular: input.isPopular,
       p_is_recommended: input.isRecommended,
       p_customizations: input.customizations ?? [],
@@ -371,8 +391,24 @@ export async function createMenuItem(
     'rpc_create_menu_item'
   );
 
+  if (input.availabilityWindows !== undefined) {
+    unwrapData(
+      await db.from('menu_items').update({
+        availability_windows: input.availabilityWindows,
+        is_available: input.isAvailable,
+      })
+        .eq('restaurant_id', actor.restaurantId).eq('id', rpcRes.item.id)
+        .select('id').single(),
+      'setCreatedMenuAvailability'
+    );
+  }
+
   return {
-    ...mapMenuItem(rpcRes.item),
+    ...mapMenuItem({
+      ...rpcRes.item,
+      is_available: input.isAvailable,
+      availability_windows: input.availabilityWindows ?? null,
+    }),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
 }
@@ -418,8 +454,19 @@ export async function updateMenuItem(
     'rpc_update_menu_item'
   );
 
+  let availabilityWindows = rpcRes.item.availability_windows ?? null;
+  if (input.availabilityWindows !== undefined) {
+    const updated = unwrapData<Pick<DbMenuItemRow, 'availability_windows'>>(
+      await db.from('menu_items').update({ availability_windows: input.availabilityWindows })
+        .eq('restaurant_id', actor.restaurantId).eq('id', itemId).eq('is_archived', false)
+        .select('availability_windows').single<Pick<DbMenuItemRow, 'availability_windows'>>(),
+      'updateMenuAvailability'
+    );
+    availabilityWindows = updated.availability_windows ?? null;
+  }
+
   return {
-    ...mapMenuItem(rpcRes.item),
+    ...mapMenuItem({ ...rpcRes.item, availability_windows: availabilityWindows }),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
 }

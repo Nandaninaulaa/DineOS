@@ -23,7 +23,11 @@ export const orderActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('CANCEL') }),
   z.object({
     action: z.literal('RECEIVE'), requestId: z.string().uuid(), notes: z.string().trim().max(1000).default(''),
-    items: z.array(z.object({ lineId: z.string().uuid(), quantity })).min(1).max(100),
+    items: z.array(z.object({
+      lineId: z.string().uuid(), quantity,
+      lotReference: z.string().trim().max(120).nullable().optional(),
+      expiresOn: z.iso.date().nullable().optional(),
+    })).min(1).max(100),
   }).refine(receipt => new Set(receipt.items.map(i => i.lineId)).size === receipt.items.length, 'Duplicate receipt lines.'),
 ]);
 export const idSchema = z.string().uuid();

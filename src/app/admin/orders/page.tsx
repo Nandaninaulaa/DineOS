@@ -245,10 +245,22 @@ export default function AdminOrdersPage() {
                 <span>Subtotal</span>
                 <span>{formatINR(selected.subtotalPaise)}</span>
               </div>
+              {selected.discountAmountPaise > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Discount</span>
+                  <span>−{formatINR(selected.discountAmountPaise)}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Tax</span>
                 <span>{formatINR(selected.taxAmountPaise)}</span>
               </div>
+              {selected.serviceChargePaise > 0 && (
+                <div className="flex justify-between">
+                  <span>Service charge</span>
+                  <span>{formatINR(selected.serviceChargePaise)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-semibold text-[#171717] pt-1">
                 <span>Total</span>
                 <span>{formatINR(selected.totalAmountPaise)}</span>

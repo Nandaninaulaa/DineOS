@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, BellRing, CheckCircle2, Clock, Receipt, XCircle } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primitives';
+import { useCart, type CartItem } from '@/contexts/CartContext';
 import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
@@ -55,6 +56,10 @@ export default function CustomerOrderDetailPage() {
   const params = useParams<{ orderId: string }>();
   const orderId = params?.orderId || '';
   const { toast } = useToast();
+  const router = useRouter();
+  const cart = useCart();
+  const [reordering, setReordering] = useState(false);
+  const [preview, setPreview] = useState<{items: Omit<CartItem,'id'>[]; warnings: string[]; sessionId: string} | null>(null);
   const { t } = useLocale();
 
   const [loading, setLoading] = useState(true);
@@ -118,6 +123,19 @@ if (sequence === requestSequence.current) {
     pollIntervalMs: 6000,
     onChange: loadDetail,
   });
+
+  const handleReorder = async () => {
+    setReordering(true);
+    setPreview(null);
+    try {
+      const response = await fetch(`/api/customer/orders/${encodeURIComponent(orderId)}/reorder`, {method:'POST'});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Reorder unavailable');
+      setPreview(data);
+    } catch (error) {
+      toast({title: error instanceof Error ? error.message : 'Reorder unavailable',kind:'error'});
+    } finally { setReordering(false); }
+  };
 
   const handleCancelOrder = async () => {
     if (!order) return;
@@ -216,47 +234,6 @@ if (sequence === requestSequence.current) {
         </div>
       </div>
 
-      {/* Estimates are advisory and deliberately disappear when stale or delayed. */}
-      {estimate && (
-        <Card className="space-y-2 p-4" >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#171717]">Estimated preparation & waiting time</h2>
-            <Badge tone="neutral">Estimate, not a guaranteed ready time</Badge>
-          </div>
-          {estimate.kind === 'waiting' || estimate.kind === 'preparing' ? (
-            <div className="space-y-1" role="status" aria-live="polite">
-              <p className="text-2xl font-semibold tabular-nums text-[#171717]">
-                About {estimate.remainingMinutes} min remaining
-              </p>
-              <p className="text-xs text-[#525252]">
-                {estimate.kind === 'waiting'
-                  ? 'Waiting for the kitchen to begin preparation.'
-                  : 'The kitchen is preparing your order.'}
-                {' '}Based on a {estimate.estimatedPrepMinutes}-minute preparation estimate for the slowest dish.
-              </p>
-            </div>
-          ) : (
-            <p className="text-sm text-[#525252]" role="status">
-              {estimate.kind === 'ready'
-                ? 'Your order is ready. The serving time may vary.'
-                : estimate.kind === 'served'
-                ? 'Your order has been served.'
-                : estimate.kind === 'complete'
-                ? 'Order completed.'
-                : estimate.kind === 'cancelled'
-                ? 'Order cancelled. No preparation countdown is shown.'
-                : estimate.kind === 'delayed'
-                ? 'Preparation is taking longer than estimated. Please check the live order status.'
-                : 'A reliable preparation estimate is temporarily unavailable. The kitchen status is still shown above.'}
-            </p>
-          )}
-          <p className="text-xs text-[#737373]">
-            Times are approximate and may change if the kitchen updates the order.
-            We do not promise an exact ready time.
-          </p>
-        </Card>
-      )}
-
 {estimate && (
   <Card className="space-y-2 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -293,6 +270,28 @@ if (sequence === requestSequence.current) {
     </p>
   </Card>
 )}
+      {order.status === 'COMPLETED' && (
+        <Card className="space-y-3 p-4">
+          <Button loading={reordering} onClick={handleReorder}>Reorder</Button>
+          {preview && (
+            <div className="space-y-2" aria-live="polite">
+              {preview.warnings.map((warning,index) => <p key={index} className="text-sm text-amber-800">{warning}</p>)}
+              {preview.items.map((item,index) => <p key={index} className="text-sm">{item.quantity} × {item.menuItem.name} · {formatINR((item.menuItem.pricePaise + item.customizations.reduce((sum,c)=>sum+c.priceDeltaPaise,0))*item.quantity)}</p>)}
+              {preview.items.length === 0 ? <p>No items can currently be reordered.</p> : (
+                <Button onClick={() => {
+                  if (cart.sessionScopeKey !== preview.sessionId) {
+                    toast({title:'Open the current dining menu before reordering.',kind:'error'});
+                    return;
+                  }
+                  if (cart.items.length && !window.confirm('Replace your current cart with these items?')) return;
+                  cart.replaceItems(preview.items);
+                  router.push('/customer/cart');
+                }}>Review rebuilt cart</Button>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
       {/* Live Status Stepper */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between gap-2" aria-live="polite">
@@ -399,6 +398,7 @@ if (sequence === requestSequence.current) {
               <span>{t('common.subtotal')}</span>
               <span className="font-mono tabular-nums">{formatINR(order.subtotalPaise)}</span>
             </div>
+            {order.discountAmountPaise > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span className="font-mono tabular-nums">−{formatINR(order.discountAmountPaise)}</span></div>}
             <div className="flex justify-between">
               <span>{t('common.tax')}</span>
               <span className="font-mono tabular-nums">{formatINR(order.taxAmountPaise)}</span>

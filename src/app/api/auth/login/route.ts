@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { PIN_SESSION_COOKIE, recordAuditLog } from '@/lib/auth/session';
 import { getClientIp, jsonError } from '@/lib/http/responses';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimit, RATE_LIMIT_POLICIES, rateLimitResponse } from '@/lib/security/rate-limit';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolvePostLoginDestination, revokePinSessionByCookie } from '@/services/auth';
 
@@ -15,12 +15,9 @@ const loginSchema = z.object({
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
-    const rl = await checkRateLimit(`login:${ip || 'local'}`, {
-      limit: 20,
-      windowSeconds: 300,
-    });
+    const rl = await checkRateLimit(`login:${ip || 'local'}`, RATE_LIMIT_POLICIES.authLogin);
     if (!rl.allowed) {
-      return NextResponse.json({ error: 'Too many login attempts. Please wait.' }, { status: 429 });
+      return rateLimitResponse(rl, 'Too many login attempts. Please wait.');
     }
 
     const body = await request.json();

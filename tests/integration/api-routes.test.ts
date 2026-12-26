@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   getValidatedDiningContext: vi.fn(),
   listKitchenOrders: vi.fn(),
   getFloorOverview: vi.fn(),
+  getBoardNotificationPreferences: vi.fn(),
+  listWorkflowNotificationEvents: vi.fn(),
   createMenuItem: vi.fn(),
   listAdminMenuAndCategories: vi.fn(),
 }));
@@ -59,6 +61,11 @@ vi.mock('@/services/tables', () => ({
   getValidatedDiningContext: mocks.getValidatedDiningContext,
 }));
 
+vi.mock('@/services/notifications/preferences-data', () => ({
+  getBoardNotificationPreferences: mocks.getBoardNotificationPreferences,
+  listWorkflowNotificationEvents: mocks.listWorkflowNotificationEvents,
+}));
+
 vi.mock('@/services/orders', () => ({
   listKitchenOrders: mocks.listKitchenOrders,
   getFloorOverview: mocks.getFloorOverview,
@@ -94,6 +101,8 @@ const req = (path: string, init?: RequestInit) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.getBoardNotificationPreferences.mockResolvedValue({});
+  mocks.listWorkflowNotificationEvents.mockResolvedValue([]);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -174,7 +183,7 @@ describe('GET /api/kitchen/orders', () => {
     expect(mocks.listKitchenOrders).toHaveBeenCalledWith('rest-1', 'history', {
       status: 'READY',
       search: undefined,
-    });
+    }, actor('KITCHEN'));
   });
 
   it('defaults an unknown view to active', async () => {
@@ -186,7 +195,7 @@ describe('GET /api/kitchen/orders', () => {
     expect(mocks.listKitchenOrders).toHaveBeenCalledWith('rest-1', 'active', {
       status: undefined,
       search: undefined,
-    });
+    }, actor('MANAGER'));
   });
 
   it('rejects unauthenticated and insufficient-permission callers', async () => {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const bookingStatuses = ['PENDING', 'CONFIRMED', 'WAITING', 'SEATED', 'CANCELLED', 'NO_SHOW'] as const;
 export type BookingStatus = typeof bookingStatuses[number];
 export type BookingKind = 'RESERVATION' | 'WAITLIST';
-export const bookingActions = ['CONFIRM', 'CANCEL', 'NO_SHOW', 'SEAT'] as const;
+export const bookingActions = ['CONFIRM', 'CANCEL', 'NO_SHOW', 'SEAT', 'NOTIFY'] as const;
 
 export const localDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(value + 'T00:00:00Z');

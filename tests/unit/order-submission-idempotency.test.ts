@@ -262,7 +262,7 @@ function createFakeOrderDb() {
   let lockPromise: Promise<void> = Promise.resolve();
 
   const rpc = async (fn: string, params: Record<string, unknown>) => {
-    if (fn !== 'rpc_place_customer_order') {
+    if (fn !== 'rpc_place_customer_order_with_pricing_snapshot') {
       return { data: null, error: { message: `Unexpected RPC ${fn}` } };
     }
 
@@ -485,9 +485,15 @@ vi.mock('@/lib/db', () => ({
   unwrapMaybe: <T>(res: { data: T | null }) => res.data ?? null,
 }));
 
-vi.mock('@/lib/security/rate-limit', () => ({
-  checkRateLimit: mocks.checkRateLimit,
-}));
+vi.mock('@/lib/security/rate-limit', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/security/rate-limit')>(
+    '@/lib/security/rate-limit'
+  );
+  return {
+    ...actual,
+    checkRateLimit: mocks.checkRateLimit,
+  };
+});
 
 vi.mock('@/services/alerts', () => ({
   createOrTouchAlert: mocks.createOrTouchAlert,

@@ -9,11 +9,10 @@ import {
   Flame,
   RefreshCw,
   Search,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
+import { useNotificationDelivery } from '@/hooks/useNotificationDelivery';
 import { cn, formatDateTime } from '@/lib/utils';
 import {
   canAdvanceTicket,
@@ -83,12 +82,15 @@ export function KitchenBoardClient({
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [tickets, setTickets] = useState<KitchenProjectedTicket[]>([]);
+  const [stations, setStations] = useState<Array<{id:string;name:string;isActive:boolean}>>([]);
+  const [stationFilter, setStationFilter] = useState('ALL');
   const [overdueThreshold, setOverdueThreshold] = useState(15);
   const [stockAlerts, setStockAlerts] = useState<StockAlertRow[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [sortMode, setSortMode] = useState<KitchenTicketSortMode>('oldest');
   const [search, setSearch] = useState('');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const deliverNotifications = useNotificationDelivery(playKitchenChime);
+  const [criticalAlerts, setCriticalAlerts] = useState<Array<{ id: string; title: string }>>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
@@ -97,7 +99,6 @@ export function KitchenBoardClient({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const knownPlacedIdsRef = useRef<Set<string> | null>(null);
   const loadSeqRef = useRef(0);
 
   const loadOrders = useCallback(async () => {
@@ -111,27 +112,21 @@ export function KitchenBoardClient({
 
       const list: KitchenProjectedTicket[] = json.tickets || [];
       setTickets(list);
+      setStations(json.stations ?? []);
       setOverdueThreshold(json.overdueThresholdMinutes ?? 15);
       setStockAlerts(json.stockAlerts || []);
 
       if (view === 'active') {
-        const placedIds = new Set(list.filter((t) => t.status === 'PLACED').map((t) => t.id));
-        if (knownPlacedIdsRef.current !== null && soundEnabled) {
-          for (const id of placedIds) {
-            if (!knownPlacedIdsRef.current.has(id)) {
-              playKitchenChime();
-              break;
-            }
-          }
-        }
-        knownPlacedIdsRef.current = placedIds;
+        const events: Array<{ id: string; type: string; title: string }> = json.notificationEvents ?? [];
+        setCriticalAlerts(events.filter(e => e.type === 'ORDER_DELAYED'));
+        if (json.notificationPreferences) deliverNotifications(events, json.notificationPreferences);
       }
     } catch {
       // Keep showing the last good board; polling/realtime retries.
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [soundEnabled, view]);
+  }, [deliverNotifications, view]);
 
   useEffect(() => {
     const timer = setTimeout(() => void loadOrders(), 0);
@@ -146,7 +141,7 @@ export function KitchenBoardClient({
 
   const { connectionMode } = useRestaurantRealtime({
     channelName: `kitchen-${restaurantId}-${view}`,
-    tables: ['orders', 'alerts'],
+    tables: ['orders', 'alerts', 'preparation_station_tickets'],
     filter: `restaurant_id=eq.${restaurantId}`,
     enabled: true,
     enableRealtime: authMethod === 'SUPABASE',
@@ -154,17 +149,30 @@ export function KitchenBoardClient({
     onChange: loadOrders,
   });
 
+  // JWT RLS may intentionally fail closed for users who belong to multiple
+  // restaurants, even while the realtime channel is connected. A low-frequency
+  // independent refresh keeps their server-authorized station view current.
+  useEffect(() => {
+    const timer = setInterval(() => void loadOrders(), 15000);
+    return () => clearInterval(timer);
+  }, [loadOrders]);
+
   // Stabilised so the keyboard listener below can depend on it (and on
   // loadOrders, which closes over soundEnabled/view) instead of risking
   // a stale closure. toast is already a stable useCallback.
   const handleTransition = useCallback(
-    async (orderId: string, nextStatus: OrderStatus) => {
-      setBusyId(orderId);
+    async (ticket: KitchenProjectedTicket, nextStatus: OrderStatus) => {
+      setBusyId(ticket.id);
       try {
-        const res = await fetch(`/api/orders/${orderId}/status`, {
+        const res = await fetch(
+          ticket.stationTicketId
+            ? `/api/kitchen/station-tickets/${ticket.stationTicketId}`
+            : `/api/orders/${ticket.id}/status`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: nextStatus }),
+          body: JSON.stringify(ticket.stationTicketId
+            ? { expectedStatus: ticket.status, status: nextStatus }
+            : { status: nextStatus }),
         });
         const json = await res.json();
         if (!res.ok) {
@@ -172,7 +180,9 @@ export function KitchenBoardClient({
           return;
         }
         toast({
-          title: `Order #${json.order.orderNumber} → ${nextStatus}`,
+          title: ticket.stationTicketId
+            ? `${ticket.stationName ?? 'Station'} · Order #${json.order.orderNumber} → ${nextStatus}`
+            : `Order #${json.order.orderNumber} → ${nextStatus}`,
           kind: 'success',
         });
         await loadOrders();
@@ -187,6 +197,7 @@ export function KitchenBoardClient({
     const q = search.trim().toLowerCase();
     const visible = tickets.filter((t) => {
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+      if (stationFilter !== 'ALL' && t.stationId !== stationFilter) return false;
       if (
         q &&
         !String(t.orderNumber).includes(q) &&
@@ -198,7 +209,7 @@ export function KitchenBoardClient({
       return true;
     });
     return sortKitchenTickets(visible, sortMode);
-  }, [search, sortMode, statusFilter, tickets]);
+  }, [search, sortMode, statusFilter, stationFilter, tickets]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { ALL: tickets.length };
@@ -274,7 +285,7 @@ export function KitchenBoardClient({
           if (view === 'active' && canAdvanceTicket(focused, busyId)) {
             event.preventDefault();
             const next = nextKitchenStatus(focused.status);
-            if (next) void handleTransition(focused.id, next);
+            if (next) void handleTransition(focused, next);
           }
           break;
         case 'refresh':
@@ -303,6 +314,10 @@ export function KitchenBoardClient({
 
   return (
     <div className="space-y-5">
+      {view === 'active' && criticalAlerts.map(alert => (
+        <div key={alert.id} role="alert" className="rounded-lg border border-red-500 bg-red-950 p-3 text-sm text-red-100">{alert.title}</div>
+      ))}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-white">
@@ -337,29 +352,7 @@ export function KitchenBoardClient({
                 : 'Auto-Polling (5s)'}
           </span>
 
-          {view === 'active' && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = !soundEnabled;
-                setSoundEnabled(next);
-                if (next) playKitchenChime();
-              }}
-              className={cn(
-                'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors',
-                soundEnabled
-                  ? 'border-[#c2410c] bg-[#c2410c]/20 text-orange-200'
-                  : 'border-white/15 bg-white/5 text-[#a1a1a6] hover:text-white'
-              )}
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
-              {soundEnabled ? 'Sound On' : 'Sound Off'}
-            </button>
-          )}
+
 
           <button
             type="button"
@@ -444,6 +437,18 @@ export function KitchenBoardClient({
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          {stations.length > 0 && (
+            <select aria-label="Preparation station" value={stationFilter}
+              onChange={event=>setStationFilter(event.target.value)}
+              className="h-10 max-w-44 rounded-lg border border-white/15 bg-[#19191b] px-2.5 text-xs text-white">
+              <option value="ALL">All permitted stations</option>
+              {stations.map(station=>(
+                <option key={station.id} value={station.id}>
+                  {station.name}{station.isActive?'':' (inactive)'}
+                </option>
+              ))}
+            </select>
+          )}
           <label htmlFor="kds-sort" className="text-xs font-medium text-[#a1a1a6]">
             Sort
           </label>
@@ -573,6 +578,11 @@ export function KitchenBoardClient({
                     </div>
                   </div>
 
+                  {ticket.stationName && (
+                    <div className="inline-flex rounded-full border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-xs font-semibold text-orange-300">
+                      {ticket.stationName} · Order-level: {ticket.orderId ? 'station-managed' : 'legacy'}
+                    </div>
+                  )}
                   <ul className="space-y-2.5">
                     {ticket.items.map((item) => (
                       <li key={item.id} className="rounded-xl bg-white/[0.04] p-3 space-y-1">
@@ -621,7 +631,7 @@ export function KitchenBoardClient({
                       <button
                         type="button"
                         disabled={busyId === ticket.id}
-                        onClick={() => handleTransition(ticket.id, 'ACCEPTED')}
+                        onClick={() => handleTransition(ticket, 'ACCEPTED')}
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
                       >
                         <Check className="h-4 w-4" strokeWidth={2} />
@@ -633,7 +643,7 @@ export function KitchenBoardClient({
                       <button
                         type="button"
                         disabled={busyId === ticket.id}
-                        onClick={() => handleTransition(ticket.id, 'PREPARING')}
+                        onClick={() => handleTransition(ticket, 'PREPARING')}
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#c2410c] px-4 text-sm font-semibold text-white hover:bg-[#ea580c] disabled:opacity-50"
                       >
                         <Flame className="h-4 w-4" strokeWidth={2} />
@@ -645,7 +655,7 @@ export function KitchenBoardClient({
                       <button
                         type="button"
                         disabled={busyId === ticket.id}
-                        onClick={() => handleTransition(ticket.id, 'READY')}
+                        onClick={() => handleTransition(ticket, 'READY')}
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                       >
                         <Check className="h-4 w-4" strokeWidth={2} />
@@ -655,7 +665,9 @@ export function KitchenBoardClient({
 
                     {ticket.status === 'READY' && (
                       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2.5 text-center text-xs font-medium text-emerald-300">
-                        Waiting for floor staff to serve Table {ticket.tableNumber}
+                        {ticket.stationTicketId && ticket.orderStatus !== 'READY'
+                          ? 'Station finished · Waiting for other preparation stations'
+                          : `Waiting for floor staff to serve Table ${ticket.tableNumber}`}
                       </div>
                     )}
                   </div>

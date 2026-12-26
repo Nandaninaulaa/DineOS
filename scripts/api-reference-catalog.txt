@@ -28,8 +28,13 @@ GET staff|List staff and invitations|—|staff workspace|auto
 POST staff|Invite staff|staffInvite|invitation result (201)|auto
 PATCH staff/[memberId]|Update staff member|staffUpdate|{member}|auto
 POST staff/[memberId]/pin|Set staff terminal PIN|setStaffPin|{ok}|auto
+GET staff/bookings|List floor bookings|date, status optional|timezone, date, bookings|auto
+POST staff/bookings|Create floor booking or waitlist entry|booking request|{booking} (201)|auto
+PATCH staff/bookings/[bookingId]|Edit floor booking|booking request|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
+POST staff/bookings/[bookingId]|Confirm, cancel, seat, or mark no-show|bookingAction|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
 DELETE staff/invitations/[invitationId]|Revoke invitation|invitationId|{ok}|auto
 GET admin/analytics|Get analytics report|range=today,7d,30d,90d,custom; from,to for custom|range, analytics|auto
+GET admin/audit-logs|View owner staff audit logs|from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional|logs, total, page, pageSize, filterOptions|auto
 GET admin/categories|List menu categories|—|{categories}|auto
 POST admin/categories|Create category|menuCategory|{category} (201)|auto
 PATCH admin/categories/[categoryId]|Update category|partial menuCategory|{category}|auto
@@ -44,8 +49,17 @@ POST admin/menu/upload|Upload menu image|multipart file (up to 5 MB)|{url}|auto
 GET admin/menu/csv|Download menu CSV|download=template or export|CSV attachment|auto
 POST admin/menu/csv|Preview or apply CSV import|{csv: string, mode: preview or apply}|{preview} or {report}|auto
 GET admin/orders|List paginated orders|status, paymentStatus, search, from, to, page, pageSize (10–100)|orders, total, page, pageSize|auto
+GET admin/payment-reconciliation|Get payment reconciliation report|from, to, method, status optional|from, to, timeZone, rows, groups|auto
 GET admin/payments|List payment records|status, method optional|{payments}|auto
 POST admin/payments/[paymentId]/refund|Record refund|refundPayment|{payment, refund}|auto
+GET admin/procurement|List procurement workspace|search optional|procurement workspace|auto
+POST admin/procurement/orders|Create purchase order|{supplierId, expectedDate, notes, lines}|{order} (201)|auto
+PATCH admin/procurement/orders/[id]|Edit draft purchase order|{supplierId, expectedDate, notes, lines}|{order}|Staff: OWNER, MANAGER · INVENTORY_MANAGE
+POST admin/procurement/orders/[id]|Submit, receive, or cancel purchase order|order action payload|{order}|Staff: OWNER, MANAGER · INVENTORY_MANAGE
+POST admin/procurement/suppliers|Create supplier|supplier details|{supplier} (201)|auto
+PATCH admin/procurement/suppliers/[id]|Update supplier|supplier details|{supplier}|auto
+GET admin/schedule|List staff schedule|date optional; view=day or week|schedule workspace|auto
+POST admin/schedule|Create or update staff schedule|schedule action payload|{result}|auto
 GET admin/feedback|List feedback analytics|from, to, complaintsOnly=true optional|feedback workspace|auto
 GET admin/inventory|List inventory workspace|—|inventory workspace|auto
 POST admin/inventory|Create ingredient|createIngredient|{ingredient} (201)|auto

@@ -1,0 +1,45 @@
+name: Supabase tenant isolation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'tests/rls/**'
+      - '.github/workflows/rls-local.yml'
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check client-side Supabase credentials
+        run: node tests/rls/check-client-secrets.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.8.0
+      - name: Verify Supabase CLI version
+        run: supabase --version
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Verify local ports
+        run: |
+          grep -qx 'port = 54322' supabase/config.toml
+          grep -qx 'project_id = "restro-os"' supabase/config.toml
+      - name: Prepare isolated migration workspace
+        run: |
+          workspace="$(mktemp -d)"
+          cp -a supabase "$workspace/supabase"
+          bash tests/rls/prepare-local-migrations.sh "$workspace"
+          echo "RLS_WORKSPACE=$workspace" >> "$GITHUB_ENV"
+      - name: Start isolated local Supabase
+        run: supabase --workdir "$RLS_WORKSPACE" start
+      - name: Apply local migrations and seed
+        run: supabase --workdir "$RLS_WORKSPACE" db reset --local
+      - name: RLS integration tests (never production)
+        run: bash tests/rls/run-local.sh
+      - name: Stop isolated Supabase
+        if: always()
+        run: |
+          if [ -n "${RLS_WORKSPACE:-}" ]; then
+            supabase --workdir "$RLS_WORKSPACE" stop --no-backup
+          fi
