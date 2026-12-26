@@ -222,10 +222,12 @@ export async function processDueAnalyticsReports(now = new Date()) {
     let attemptCount = 1;
     if (inserted.error?.code === '23505') {
       const existing = unwrapMaybe(await db.from('analytics_report_deliveries')
-        .select('id,status,attempt_count').eq('schedule_id', schedule.id)
+        .select('id,status,attempt_count,attempted_at').eq('schedule_id', schedule.id)
         .eq('scheduled_for', scheduledFor)
-        .maybeSingle<{ id: string; status: string; attempt_count: number }>(), 'reportDeliveryRetryLookup');
-      if (!existing || existing.status !== 'FAILED' || existing.attempt_count >= 3) {
+        .maybeSingle<{ id: string; status: string; attempt_count: number; attempted_at: string }>(), 'reportDeliveryRetryLookup');
+      const staleProcessing = existing?.status === 'PROCESSING' &&
+        now.getTime() - new Date(existing.attempted_at).getTime() > 15 * 60 * 1000;
+      if (!existing || (existing.status !== 'FAILED' && !staleProcessing) || existing.attempt_count >= 3) {
         await db.from('analytics_report_schedules').update({
           next_run_at: nextRunAfter(new Date(scheduledFor), schedule).toISOString(),
         }).eq('id', schedule.id).eq('next_run_at', scheduledFor);
@@ -234,7 +236,7 @@ export async function processDueAnalyticsReports(now = new Date()) {
       attemptCount = existing.attempt_count + 1;
       const reclaimed = await db.from('analytics_report_deliveries')
         .update({ status: 'PROCESSING', attempt_count: attemptCount, attempted_at: now.toISOString(), failure_code: null })
-        .eq('id', existing.id).eq('status', 'FAILED').eq('attempt_count', existing.attempt_count)
+        .eq('id', existing.id).eq('status', existing.status).eq('attempted_at', existing.attempted_at).eq('attempt_count', existing.attempt_count)
         .select('id').maybeSingle<{ id: string }>();
       deliveryId = reclaimed.data?.id ?? null;
     } else if (inserted.error) {
