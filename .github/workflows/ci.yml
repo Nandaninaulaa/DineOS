@@ -50,9 +50,7 @@ jobs:
         run: npm run build
 
   station-concurrency:
-  station-concurrency:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    name: Station PostgreSQL concurrency and cancellation
     name: Station PostgreSQL concurrency and cancellation
     runs-on: ubuntu-latest
     timeout-minutes: 15
